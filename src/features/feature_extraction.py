@@ -4,9 +4,10 @@ Ce module est la SEULE définition du prétraitement : l'entraînement (src/mode
 et l'API (src/models/predict.py) l'importent tous les deux, ce qui garantit que le modèle
 voit en production exactement les mêmes images qu'à l'entraînement.
 
-Lancement (étape « preparation » du pipeline DVC) :
+Lancement (étape « preparation » du pipeline DVC, après « recadrage ») :
     python -m src.features.feature_extraction
-Produit data/processed/images_224.npy : toutes les images de splits.csv, dans le même ordre.
+Entrée : data/processed/crops/manifest.csv (crops YOLO). Sortie : data/processed/images_224.npy,
+même ordre que le manifest (train.py et evaluate.py relisent ce manifest pour les étiquettes).
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -67,20 +68,20 @@ def main():
 
     config = charger_config()
     taille = config["pretraitement"]["taille_image"]
-    raw = RACINE / config["donnees"]["raw"]
-    splits = pd.read_csv(RACINE / config["donnees"]["splits"])
+    # Entrée : les crops YOLO (étape « recadrage ») : même ordre que leur manifest
+    manifest = pd.read_csv(RACINE / config["donnees"]["crops"] / "manifest.csv")
 
     def charger(chemin_relatif):
-        with Image.open(raw / chemin_relatif) as img:
+        with Image.open(RACINE / chemin_relatif) as img:
             return preparer_image(img, taille)
 
     with ThreadPoolExecutor(max_workers=args.threads) as ex:
-        X = np.stack(list(ex.map(charger, splits["chemin"])))
+        X = np.stack(list(ex.map(charger, manifest["crop"])))
 
-    sortie = chemin_images_preparees()
+    sortie = RACINE / config["donnees"]["images_preparees"]
     sortie.parent.mkdir(parents=True, exist_ok=True)
     np.save(sortie, X)
-    print(f"{X.shape[0]} images préparées {X.shape[1:]} -> {sortie.relative_to(RACINE)} "
+    print(f"{X.shape[0]} crops préparés {X.shape[1:]} -> {sortie.relative_to(RACINE)} "
           f"({X.nbytes / 1e6:.0f} Mo)")
 
 
