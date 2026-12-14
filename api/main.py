@@ -61,6 +61,8 @@ class Prediction(BaseModel):
     probabilites: dict[str, float]
     seuil_confiance: float
     heatmap_base64: str | None = None   # image PNG (feuille + heatmap) encodée en base64
+    recadrage_boite: list[int] | None = None   # boîte [x0, y0, x1, y1] du recadrage YOLO (pixels de la photo)
+    recadrage_fallback: bool = False    # True : pas de feuille détectée, image entière utilisée
 
 
 # ---------- Routes ----------

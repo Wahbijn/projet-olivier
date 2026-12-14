@@ -22,6 +22,10 @@ export interface Prediction {
   heatmap_base64: string | null
   /** Image réellement analysée (PNG 224×224), si l'API la renvoie */
   image_base64?: string | null
+  /** Boîte [x0, y0, x1, y1] du recadrage YOLO, en pixels de la photo envoyée */
+  recadrage_boite?: [number, number, number, number] | null
+  /** true : aucune feuille détectée, l'image entière a été analysée */
+  recadrage_fallback?: boolean
 }
 
 /** Une analyse conservée dans l'historique de la session (en mémoire uniquement). */

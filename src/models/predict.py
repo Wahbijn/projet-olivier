@@ -1,7 +1,9 @@
-"""Prédiction sur une photo de feuille d'olivier, avec heatmap Grad-CAM.
+"""Prédiction sur une photo de feuille d'olivier, avec recadrage YOLO et heatmap Grad-CAM.
 
-Le prétraitement est importé de src/features/feature_extraction.py : c'est exactement
-le même code qu'à l'entraînement (padding carré couleur du fond, 224x224, normalisation ImageNet).
+Chaîne identique à l'entraînement (parité train / service) :
+    photo -> recadrer() (YOLO, src/features/recadrage.py) -> preparer_image() (224x224, src/features/feature_extraction.py)
+          -> classifieur -> classe / confiance / seuil d'incertitude (+ heatmap Grad-CAM)
+Les deux modèles (détecteur et classifieur) sont chargés UNE fois.
 """
 import base64
 import io
@@ -14,8 +16,9 @@ import torch.nn.functional as F
 from PIL import Image
 
 from src.features.feature_extraction import preparer_image  # noqa: F401  (réexporté pour l'API)
-from src.models.architectures import couche_gradcam, creer_modele
-from src.utils import RACINE, charger_config
+from src.features.recadrage import charger_detecteur, recadrer
+from src.models.architectures import couche_gradcam, creer_modele, sortie_en_bchw
+from src.utils import RACINE, charger_config, charger_params
 
 
 def image_en_base64(tableau: np.ndarray) -> str:
@@ -26,10 +29,11 @@ def image_en_base64(tableau: np.ndarray) -> str:
 
 
 class Predicteur:
-    """Charge le modèle une seule fois, puis prédit image par image."""
+    """Charge le détecteur et le classifieur une seule fois, puis prédit image par image."""
 
-    def __init__(self, config: dict | None = None):
+    def __init__(self, config: dict | None = None, params: dict | None = None):
         self.config = config or charger_config()
+        self.params = params or charger_params()
         infos = self.config["modele_deploye"]
         ckpt = torch.load(RACINE / infos["pytorch"], map_location="cpu", weights_only=False)
 
@@ -38,7 +42,8 @@ class Predicteur:
         self.taille = ckpt["taille_entree"]
         self.moyenne = torch.tensor(ckpt["moyenne"]).view(3, 1, 1)
         self.ecart = torch.tensor(ckpt["ecart"]).view(3, 1, 1)
-        self.seuil = float(infos.get("seuil_confiance", ckpt["seuil_confiance"]))
+        # seuil de la config si présent, sinon celui stocké dans le checkpoint
+        self.seuil = float(infos["seuil_confiance"]) if "seuil_confiance" in infos else float(ckpt["seuil_confiance"])
 
         modele = creer_modele(self.architecture, len(self.classes), pretrained=False)
         modele.load_state_dict(ckpt["state_dict"])
@@ -47,7 +52,12 @@ class Predicteur:
             p.requires_grad_(False)
         self.modele = modele
 
-        # "Micro" Grad-CAM sur la dernière couche convolutive
+        # Détecteur de recadrage (même réglage qu'à l'entraînement : params.yaml > recadrage)
+        self.detecteur = charger_detecteur(RACINE / self.config["detecteur"]["pytorch"])
+        self.recadrage = self.params["recadrage"]
+        self.imgsz = self.params["detection"]["yolo"]["imgsz"]
+
+        # "Micro" Grad-CAM sur la dernière couche convolutive (ou bloc de jetons pour Swin)
         self._activations, self._gradients = None, None
         couche_gradcam(modele, self.architecture).register_forward_hook(self._garder)
         self._verrou = threading.Lock()          # une prédiction à la fois (les hooks gardent un état)
@@ -62,7 +72,9 @@ class Predicteur:
         return ((x - self.moyenne) / self.ecart).unsqueeze(0)
 
     def predire(self, img: Image.Image, avec_heatmap: bool = True) -> dict:
-        tableau = preparer_image(img, self.taille)
+        crop, recadrage = recadrer(img, self.detecteur, self.recadrage["marge"],
+                                   self.recadrage["conf"], self.imgsz)
+        tableau = preparer_image(crop, self.taille)
         x = self._en_tenseur(tableau)
 
         with self._verrou:
@@ -86,12 +98,16 @@ class Predicteur:
                 "probabilites": {c: round(float(p), 4) for c, p in zip(self.classes, probas)},
                 "seuil_confiance": self.seuil,
                 "heatmap_base64": None,
+                "recadrage_boite": recadrage["boite"],
+                "recadrage_fallback": recadrage["fallback"],
             }
 
             if avec_heatmap:
                 sortie[0, idx].backward()
-                poids = self._gradients.mean(dim=(2, 3), keepdim=True)
-                cam = F.relu((poids * self._activations).sum(dim=1)).squeeze()
+                activations = sortie_en_bchw(self._activations, self.architecture)
+                gradients = sortie_en_bchw(self._gradients, self.architecture)
+                poids = gradients.mean(dim=(2, 3), keepdim=True)
+                cam = F.relu((poids * activations).sum(dim=1)).squeeze()
                 cam = cam / (cam.max() + 1e-8)
                 cam = F.interpolate(cam[None, None], size=(self.taille, self.taille),
                                     mode="bilinear", align_corners=False).squeeze().numpy()
