@@ -141,25 +141,26 @@ pytest
 
 ### Remotes DVC
 
-Deux remotes sont définis dans `.dvc/config` :
+Deux remotes DVC :
 
-| Nom | Emplacement | Rôle |
+| Nom | Où il est défini | Rôle |
 | :--- | :--- | :--- |
-| `local` | `D:/dev/dvc-store` (hors dépôt) | **par défaut** : stockage local rapide, utilisé par `dvc pull/push` |
-| `origin` | `https://dagshub.com/olive-cad-team/projet-olivier.dvc` | sauvegarde distante (identifiants dans `.dvc/config.local`) |
+| `origin` | `.dvc/config` (versionné) | **par défaut côté dépôt** : DagsHub, partagé par l'équipe |
+| `local` | `.dvc/config.local` (ignoré par Git) | stockage local rapide hors dépôt (`D:/dev/dvc-store`) |
 
-Basculer le remote par défaut :
+Chaque membre choisit son remote par défaut dans `.dvc/config.local` :
 
 ```bash
-dvc remote default origin     # utiliser DagsHub
-dvc remote default local      # revenir au stockage local
-dvc push -r origin            # copier le cache local vers DagsHub (sauvegarde)
-dvc pull -r origin            # récupérer depuis DagsHub sans changer le défaut
+mkdir D:/dev/dvc-store                             # une fois, avant le premier push local
+dvc remote add --local local D:/dev/dvc-store      # une fois par machine
+dvc remote default --local local                   # utiliser le stockage local par défaut
+dvc remote default --local origin                  # ou revenir à DagsHub (cas de l'équipe)
+dvc push -r origin                                 # sauvegarde du cache local vers DagsHub
+dvc pull -r origin                                 # récupérer depuis DagsHub sans changer le défaut
 ```
 
-Le dossier `D:/dev/dvc-store` doit exister avant le premier `dvc push` : `mkdir D:/dev/dvc-store`.
-Sur une autre machine, le remote `local` pointe vers un chemin local différent : utiliser
-`dvc remote modify --local local url <chemin>` (écrit dans `.dvc/config.local`, non versionné) ou `dvc pull -r origin`.
+Sur une autre machine, le chemin du remote `local` se change avec
+`dvc remote modify --local local url <chemin>`.
 
 ---
 
