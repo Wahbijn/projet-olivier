@@ -1,6 +1,4 @@
 [core]
-    remote = local
+    remote = origin
 ['remote "origin"']
     url = https://dagshub.com/olive-cad-team/projet-olivier.dvc
-['remote "local"']
-    url = D:/dev/dvc-store
