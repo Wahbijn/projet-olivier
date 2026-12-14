@@ -1,15 +1,21 @@
-"""Évaluation des modèles entraînés + export du modèle déployé (notebook, sections 7 à 9).
+"""Évaluation des modèles : test propre, robustesse aux corruptions, seuils, drift, sélection, export.
 
-Lancement (après src/models/train.py) :
+Lancement (après src/models/train.py, ou via dvc repro) :
     python -m src.models.evaluate
 
 Pour chaque modèle de params.yaml présent dans models/ :
-    - test Uğuz (3 classes) : exactitude, F1 macro, matrice de confusion
-    - test externe Zeytin (binaire sain / malade) : exactitude, F1, faux malades, malades manqués
-    - coût : paramètres, taille, temps CPU par image
-Pour le modèle « deploye: true » :
-    - tableau des seuils de confiance, test KS (drift)
-    - export models/model_V1.pt + models/model_V1.onnx (vérifié) et reports/classification/metriques.json
+    - test propre : exactitude, F1 macro, rapport par classe, matrice de confusion
+    - robustesse : F1 macro sur chaque corruption (params.yaml > robustesse), 3 sévérités
+      -> robustesse_f1 = moyenne des F1 sur toutes les corruptions ; chute relative vs propre
+    - coût : paramètres, taille du fichier, temps CPU par image
+Sélection (params.yaml > selection, src/evaluation/selection.py) -> reports/classification/selection.json
+Pour le modèle choisi :
+    - tableau des seuils de confiance (test propre + test corrompu)
+    - drift : luminosité et confiance, test propre vs test corrompu (KS)
+    - export models/model_V1.pt + models/model_V1.onnx (ONNX vérifié)
+
+Sorties : reports/classification/{comparaison_modeles.csv, robustesse.csv, robustesse.png,
+          seuils_confiance.csv, drift_ks.png, matrices_confusion_test.png, metriques.json, selection.json}
 """
 import argparse
 import copy
@@ -23,28 +29,42 @@ import mlflow
 import numpy as np
 import pandas as pd
 import torch
+from PIL import Image
 from scipy.stats import ks_2samp
-from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, classification_report,
-                             confusion_matrix, f1_score)
-from torch.utils.data import DataLoader
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
 
-from src.features.feature_extraction import transformations
+from src.evaluation.corruptions import corrompre_lot, plan
+from src.evaluation.selection import choisir
+from src.features.feature_extraction import ECART, MOYENNE, preparer_image
 from src.models.architectures import creer_modele
-from src.models.train import OliveDataset, charger_donnees, predire
-from src.utils import RACINE, charger_config, charger_params
+from src.utils import RACINE, charger_config, charger_params, empreinte_fichier
 
 SEUILS = [0.0, 0.6, 0.7, 0.8, 0.9]
+MODELE_EXPORT = "model_V1"
 
 
-def binaire(classes):
-    return (np.asarray(classes) != 0).astype(int)        # 0 = sain, 1 = malade
-
-
+# ---------------------------------------------------------------- inférence
 def charger_modele(chemin, appareil):
     ckpt = torch.load(chemin, map_location="cpu", weights_only=False)
     m = creer_modele(ckpt["architecture"], len(ckpt["classes"]), pretrained=False)
     m.load_state_dict(ckpt["state_dict"])
     return m.to(appareil).eval(), ckpt
+
+
+@torch.no_grad()
+def probabilites(modele, images_224: np.ndarray, appareil: str, lot: int = 64) -> np.ndarray:
+    """images_224 : (N, 224, 224, 3) uint8, déjà prétraitées (preparer_image). Renvoie (N, classes)."""
+    moyenne = torch.tensor(MOYENNE).view(1, 3, 1, 1).to(appareil)
+    ecart = torch.tensor(ECART).view(1, 3, 1, 1).to(appareil)
+    sorties = []
+    for debut in range(0, len(images_224), lot):
+        x = torch.from_numpy(np.ascontiguousarray(images_224[debut:debut + lot])).to(appareil)
+        x = x.permute(0, 3, 1, 2).float() / 255.0
+        x = (x - moyenne) / ecart
+        with torch.autocast(device_type="cuda", enabled=(appareil == "cuda")):
+            logits = modele(x)
+        sorties.append(torch.softmax(logits.float(), dim=1).cpu())
+    return torch.cat(sorties).numpy()
 
 
 def temps_cpu_ms(modele, repetitions=10):
@@ -75,6 +95,17 @@ def exporter_onnx(modele, chemin):
     return ecart
 
 
+# ---------------------------------------------------------------- métriques
+def metriques_classe(y, p, classes):
+    return {
+        "exactitude": float(accuracy_score(y, p)),
+        "f1_macro": float(f1_score(y, p, average="macro", labels=list(range(len(classes))))),
+        "rapport": classification_report(y, p, labels=list(range(len(classes))), target_names=classes,
+                                         output_dict=True, zero_division=0),
+        "confusion": confusion_matrix(y, p, labels=list(range(len(classes)))),
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seuil", type=float, default=None,
@@ -83,142 +114,198 @@ def main():
 
     config, params = charger_config(), charger_params()
     classes = config["classes"]
+    taille = config["pretraitement"]["taille_image"]
     seuil = args.seuil if args.seuil is not None else config["modele_deploye"]["seuil_confiance"]
     appareil = "cuda" if torch.cuda.is_available() else "cpu"
     dossier_res = RACINE / config["resultats"]
-    dossier_res.mkdir(exist_ok=True)
+    dossier_res.mkdir(parents=True, exist_ok=True)
+    rob = params["robustesse"]
+    sel = params["selection"]
 
-    X, y, idx, _ = charger_donnees(classes)
-    _, transfo_eval = transformations(config["pretraitement"]["taille_image"])
-    nw = params["entrainement"].get("num_workers", 2)
-    loaders = {s: DataLoader(OliveDataset(y, idx[s], transfo_eval), batch_size=64, num_workers=nw)
-               for s in ["test", "externe"]}
+    # --- données de test : crops (corruption) et images préparées (test propre)
+    manifest = pd.read_csv(RACINE / config["donnees"]["crops"] / "manifest.csv")
+    X = np.load(RACINE / config["donnees"]["images_preparees"], mmap_mode="r")
+    assert len(X) == len(manifest), "images_224.npy ne correspond pas au manifest : relancer la préparation"
+    test = manifest.index[manifest["split"] == "test"].to_numpy()
+    index_classe = {c: i for i, c in enumerate(classes)}
+    y_test = manifest.loc[test, "classe"].map(index_classe).to_numpy().astype(int)
+    arr_propre = np.asarray(X[test])
+    crops_test = [Image.open(RACINE / manifest.loc[i, "crop"]).convert("RGB") for i in test]
 
+    # --- modèles disponibles
     disponibles = [n for n in params["modeles"] if (RACINE / "models" / f"{n}.pt").exists()]
     if not disponibles:
         raise SystemExit("Aucun modèle dans models/ : lancer d'abord src/models/train.py")
-    deploye = next((n for n, p in params["modeles"].items() if p.get("deploye")), None)
+    modeles = {}
+    for nom in disponibles:
+        modele, ckpt = charger_modele(RACINE / "models" / f"{nom}.pt", appareil)
+        modeles[nom] = {"modele": modele, "ckpt": ckpt}
+    print(f"Modèles évalués : {disponibles} | appareil : {appareil} | test : {len(test)} images")
 
-    comparaison, bilan, sorties = [], [], {}
-    fig, axes = plt.subplots(1, len(disponibles), figsize=(5 * len(disponibles), 4.5), squeeze=False)
-    for ax, nom in zip(axes[0], disponibles):
-        chemin = RACINE / "models" / f"{nom}.pt"
-        modele, ckpt = charger_modele(chemin, appareil)
-        yt, yp, pr = predire(modele, loaders["test"], appareil)
-        ye, ype, pre = predire(modele, loaders["externe"], appareil)
-        sorties[nom] = (modele, ckpt, yt, yp, pr, ye, ype, pre)
+    # --- test propre
+    probas = {nom: {"propre": probabilites(m["modele"], arr_propre, appareil)} for nom, m in modeles.items()}
+    stats_propre = {nom: metriques_classe(y_test, probas[nom]["propre"].argmax(1), classes) for nom in modeles}
 
-        print("=" * 60, f"\n{nom}\n", classification_report(yt, yp, target_names=classes, digits=3))
-        ConfusionMatrixDisplay(confusion_matrix(yt, yp, labels=range(len(classes))),
-                               display_labels=classes).plot(ax=ax, cmap="Blues", colorbar=False)
-        ax.set_title(nom, fontsize=10)
+    # --- robustesse : chaque corruption est générée UNE fois, puis évaluée par tous les modèles
+    lignes_rob = []
+    lum_propre = arr_propre.mean(axis=(1, 2, 3))
+    lum_corrompu = None
+    for type_idx, (type_, sev_idx, valeur) in enumerate(plan(rob["corruptions"]), start=1):
+        crops_c = corrompre_lot(crops_test, type_, sev_idx, valeur, rob["seed"], type_idx)
+        arr = np.stack([preparer_image(c, taille) for c in crops_c])
+        if type_ == "luminosite_basse" and sev_idx == 3:
+            lum_corrompu = arr.mean(axis=(1, 2, 3))
+        for nom, m in modeles.items():
+            p = probabilites(m["modele"], arr, appareil)
+            probas[nom][f"{type_}:{sev_idx}"] = p
+            lignes_rob.append({"modele": nom, "corruption": type_, "severite": sev_idx, "valeur": valeur,
+                               "f1_macro": f1_score(y_test, p.argmax(1), average="macro",
+                                                    labels=list(range(len(classes)))),
+                               "exactitude": accuracy_score(y_test, p.argmax(1))})
+        print(f"  corruption {type_} sévérité {sev_idx} ({valeur}) évaluée")
+    robustesse = pd.DataFrame(lignes_rob)
+    robustesse.round(4).to_csv(dossier_res / "robustesse.csv", index=False)
 
-        mc = confusion_matrix(binaire(ye), binaire(ype), labels=[0, 1])
-        metriques = {
-            "f1_macro_test_uguz": f1_score(yt, yp, average="macro"),
-            "acc_test_uguz": accuracy_score(yt, yp),
-            "acc_binaire_zeytin": accuracy_score(binaire(ye), binaire(ype)),
-            "f1_binaire_zeytin": f1_score(binaire(ye), binaire(ype)),
-            "faux_malades_zeytin": int(mc[0, 1]),
-            "malades_manques_zeytin": int(mc[1, 0]),
-            "confiance_moy_zeytin": float(pre.max(1).mean()),
-            "parametres_M": sum(p.numel() for p in modele.parameters()) / 1e6,
-            "taille_Mo": chemin.stat().st_size / 1e6,
-            "temps_cpu_ms": temps_cpu_ms(modele),
+    # --- synthèse par modèle + sélection
+    comparaison, candidats = [], []
+    for nom, m in modeles.items():
+        f1_clean = stats_propre[nom]["f1_macro"]
+        rob_f1 = float(robustesse.loc[robustesse["modele"] == nom, "f1_macro"].mean())
+        cpu = temps_cpu_ms(m["modele"])
+        ligne = {
+            "modele": nom,
+            "exactitude": stats_propre[nom]["exactitude"],
+            "F1 macro": f1_clean,
+            "robustesse_f1": rob_f1,
+            "chute_relative_pct": 100 * (f1_clean - rob_f1) / max(f1_clean, 1e-9),
+            "paramètres (M)": sum(p.numel() for p in m["modele"].parameters()) / 1e6,
+            "taille fichier (Mo)": (RACINE / "models" / f"{nom}.pt").stat().st_size / 1e6,
+            "temps CPU (ms/img)": cpu,
         }
-        comparaison.append({"modèle": nom, "exactitude": metriques["acc_test_uguz"],
-                            "F1 macro": metriques["f1_macro_test_uguz"],
-                            "paramètres (M)": metriques["parametres_M"],
-                            "taille fichier (Mo)": metriques["taille_Mo"],
-                            "temps CPU (ms/img)": metriques["temps_cpu_ms"]})
-        bilan.append({"modèle": nom, "F1 macro test Uğuz (3 classes)": metriques["f1_macro_test_uguz"],
-                      "acc binaire Zeytin": metriques["acc_binaire_zeytin"],
-                      "F1 binaire Zeytin": metriques["f1_binaire_zeytin"],
-                      f"faux malades (/{int(mc[0].sum())})": metriques["faux_malades_zeytin"],
-                      f"malades manqués (/{int(mc[1].sum())})": metriques["malades_manques_zeytin"],
-                      "confiance moy. Zeytin": metriques["confiance_moy_zeytin"]})
-        sorties[nom] += (metriques,)
+        comparaison.append(ligne)
+        candidats.append({"nom": nom, "f1_clean": f1_clean, "robustesse_f1": rob_f1,
+                          "temps_cpu_ms": cpu})
+    comparaison_df = pd.DataFrame(comparaison)
+    comparaison_df.round(4).to_csv(dossier_res / "comparaison_modeles.csv", index=False)
+    print(comparaison_df.round(3).to_string(index=False))
 
-        # les métriques finales rejoignent le run MLflow de l'entraînement
-        if ckpt.get("mlflow_run_id"):
-            with mlflow.start_run(run_id=ckpt["mlflow_run_id"]):
-                mlflow.log_metrics(metriques)
+    decision = choisir(candidats, sel["f1_min"], sel["budget_cpu_ms"], sel["metrique"])
+    decision["donnees_md5"] = empreinte_fichier(RACINE / config["donnees"]["manifeste"])[:12]
+    (dossier_res / "selection.json").write_text(json.dumps(decision, indent=2, ensure_ascii=False), encoding="utf-8")
+    choisi = decision["choisi"]
+    print(f"\nModèle choisi : {choisi} — {decision['raison']}")
 
-    plt.suptitle("Matrices de confusion — test Uğuz")
-    plt.tight_layout()
-    plt.savefig(dossier_res / "matrices_confusion_test.png", dpi=150)
-    plt.close()
-    pd.DataFrame(comparaison).round(3).to_csv(dossier_res / "comparaison_modeles.csv", index=False)
-    pd.DataFrame(bilan).round(3).to_csv(dossier_res / "bilan_drift.csv", index=False)
-    print(pd.DataFrame(bilan).round(3).to_string(index=False))
+    # --- courbe de robustesse (F1 moyenne par sévérité)
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    for nom in modeles:
+        sous = robustesse[robustesse["modele"] == nom].groupby("severite")["f1_macro"].mean()
+        courbe = [stats_propre[nom]["f1_macro"]] + sous.tolist()
+        ax.plot([0, 1, 2, 3], courbe, marker="o", label=nom)
+    ax.set_xticks([0, 1, 2, 3])
+    ax.set_xticklabels(["propre", "sévérité 1", "sévérité 2", "sévérité 3"])
+    ax.set_ylabel("F1 macro (moyenne des corruptions)")
+    ax.set_title("Robustesse aux corruptions — test")
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(dossier_res / "robustesse.png", dpi=150)
+    plt.close(fig)
 
-    if deploye not in sorties:
-        print(f"\n⚠️ Modèle déployé « {deploye} » absent de models/ : pas d'export.")
-        return
+    # --- matrices de confusion (test propre)
+    fig, axes = plt.subplots(1, len(modeles), figsize=(4.5 * len(modeles), 4.2), squeeze=False)
+    for ax, nom in zip(axes[0], modeles):
+        cm = stats_propre[nom]["confusion"]
+        ax.imshow(cm, cmap="Blues")
+        ax.set_xticks(range(len(classes)), classes, rotation=45, fontsize=7)
+        ax.set_yticks(range(len(classes)), classes, fontsize=7)
+        for i in range(cm.shape[0]):
+            for j in range(cm.shape[1]):
+                ax.text(j, i, cm[i, j], ha="center", va="center", fontsize=7)
+        ax.set_title(nom, fontsize=9)
+    fig.tight_layout()
+    fig.savefig(dossier_res / "matrices_confusion_test.png", dpi=150)
+    plt.close(fig)
 
-    # ---------------- modèle déployé : seuils, drift, export
-    modele, ckpt, yt, yp, pr, ye, ype, pre, metriques = sorties[deploye]
-    conf_t, conf_e = pr.max(1), pre.max(1)
-    erreurs_e = binaire(ye) != binaire(ype)
-    lignes = []
+    # --- seuils de confiance et drift : sur le modèle choisi, test propre + test corrompu
+    p_propre = probas[choisi]["propre"]
+    p_corr = np.concatenate([v for k, v in probas[choisi].items() if k != "propre"])
+    y_corr = np.tile(y_test, len(probas[choisi]) - 1)
+    conf_p, conf_c = p_propre.max(1), p_corr.max(1)
+    lignes_seuils = []
     for s in SEUILS:
-        gt, ge = conf_t >= s, conf_e >= s
-        lignes.append({
+        gp, gc = conf_p >= s, conf_c >= s
+        lignes_seuils.append({
             "seuil": s,
-            "% test Uğuz rejeté": 100 * (1 - gt.mean()),
-            "exactitude test Uğuz (images gardées)": accuracy_score(yt[gt], yp[gt]) if gt.any() else np.nan,
-            "% Zeytin rejeté": 100 * (1 - ge.mean()),
-            "exactitude Zeytin binaire (gardées)":
-                accuracy_score(binaire(ye[ge]), binaire(ype[ge])) if ge.any() else np.nan,
-            "% des erreurs Zeytin interceptées":
-                100 * (erreurs_e & ~ge).sum() / max(erreurs_e.sum(), 1),
+            "% test propre rejeté": 100 * (1 - gp.mean()),
+            "exactitude propre (gardées)": accuracy_score(y_test[gp], p_propre.argmax(1)[gp]) if gp.any() else np.nan,
+            "% test corrompu rejeté": 100 * (1 - gc.mean()),
+            "exactitude corrompu (gardées)": accuracy_score(y_corr[gc], p_corr.argmax(1)[gc]) if gc.any() else np.nan,
         })
-    pd.DataFrame(lignes).round(3).to_csv(dossier_res / "seuils_confiance.csv", index=False)
+    pd.DataFrame(lignes_seuils).round(3).to_csv(dossier_res / "seuils_confiance.csv", index=False)
 
-    lum_t = X[idx["test"]].mean(axis=(1, 2, 3))
-    lum_e = X[idx["externe"]].mean(axis=(1, 2, 3))
-    ks_lum, ks_conf = ks_2samp(lum_t, lum_e), ks_2samp(conf_t, conf_e)
+    ks_lum = ks_2samp(lum_propre, lum_corrompu) if lum_corrompu is not None else None
+    ks_conf = ks_2samp(conf_p, conf_c)
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    for ax, (a, b), titre in [(axes[0], (lum_t, lum_e), f"Luminosité moyenne (KS D={ks_lum.statistic:.2f})"),
-                              (axes[1], (conf_t, conf_e), f"Confiance {deploye} (KS D={ks_conf.statistic:.2f})")]:
-        ax.hist(a, bins=30, alpha=0.6, density=True, label="test Uğuz")
-        ax.hist(b, bins=30, alpha=0.6, density=True, label="Zeytin")
+    paires = [(axes[0], (lum_propre, lum_corrompu), "Luminosité moyenne"
+               + (f" (KS D={ks_lum.statistic:.2f})" if ks_lum else "")),
+              (axes[1], (conf_p, conf_c), f"Confiance {choisi} (KS D={ks_conf.statistic:.2f})")]
+    for ax, (a, b), titre in paires:
+        ax.hist(a, bins=30, alpha=0.6, density=True, label="test propre")
+        ax.hist(b, bins=30, alpha=0.6, density=True, label="test corrompu (luminosité basse, sév. 3)"
+                if ax is axes[0] else "test corrompu (toutes corruptions)")
         ax.set_title(titre)
-        ax.legend()
-    plt.suptitle("Détection de drift : Uğuz vs Zeytin")
+        ax.legend(fontsize=8)
+    plt.suptitle("Détection de drift : test propre vs test corrompu")
     plt.tight_layout()
     plt.savefig(dossier_res / "drift_ks.png", dpi=150)
     plt.close()
 
-    garde_t = conf_t >= seuil
+    # --- export du modèle choisi (format lu par predict.py)
+    ckpt = modeles[choisi]["ckpt"]
+    garde = conf_p >= seuil
     final = {
-        **{k: round(float(v), 4) for k, v in metriques.items()},
+        "modele": choisi,
+        "f1_macro_test_propre": round(stats_propre[choisi]["f1_macro"], 4),
+        "exactitude_test_propre": round(stats_propre[choisi]["exactitude"], 4),
+        "robustesse_f1": round(float(comparaison_df.set_index("modele").loc[choisi, "robustesse_f1"]), 4),
         "seuil_confiance": seuil,
-        "rejet_test_uguz_pct": round(100 * (1 - garde_t.mean()), 2),
-        "ks_luminosite_D": round(float(ks_lum.statistic), 4),
+        "rejet_test_propre_pct": round(100 * (1 - garde.mean()), 2),
+        "ks_luminosite_D": round(float(ks_lum.statistic), 4) if ks_lum else None,
         "ks_confiance_D": round(float(ks_conf.statistic), 4),
-        "modele": deploye,
+        "selection": decision,
     }
     (dossier_res / "metriques.json").write_text(json.dumps(final, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    # Checkpoint de production : même format que le notebook (lu par predict.py)
     ckpt_prod = {k: ckpt[k] for k in ["state_dict", "architecture", "classes", "taille_entree", "moyenne", "ecart"]}
     ckpt_prod.update({
         "seuil_confiance": seuil,
-        "metriques": {"f1_macro_test_uguz": metriques["f1_macro_test_uguz"],
-                      "acc_binaire_zeytin": metriques["acc_binaire_zeytin"]},
-        "source": deploye,
+        "metriques": {"f1_macro_test_propre": final["f1_macro_test_propre"],
+                      "robustesse_f1": final["robustesse_f1"]},
+        "source": choisi,
         "mlflow_run_id": ckpt.get("mlflow_run_id"),
     })
     torch.save(ckpt_prod, RACINE / config["modele_deploye"]["pytorch"])
-    ecart = exporter_onnx(modele, RACINE / config["modele_deploye"]["onnx"])
-    if ckpt.get("mlflow_run_id"):
-        with mlflow.start_run(run_id=ckpt["mlflow_run_id"]):
-            mlflow.set_tag("deploye", "oui")
-            mlflow.log_param("seuil_confiance", seuil)
-            for f in ["matrices_confusion_test.png", "drift_ks.png", "seuils_confiance.csv", "metriques.json"]:
-                mlflow.log_artifact(str(dossier_res / f))
-    print(f"\n✅ {deploye} exporté -> models/model_V1.pt + model_V1.onnx (écart ONNX {ecart:.1e})")
+    ecart = exporter_onnx(modeles[choisi]["modele"], RACINE / config["modele_deploye"]["onnx"])
+
+    # --- MLflow : métriques sur le run d'entraînement de chaque modèle
+    for nom, m in modeles.items():
+        run_id = m["ckpt"].get("mlflow_run_id")
+        if not run_id:
+            continue
+        ligne = comparaison_df.set_index("modele").loc[nom]
+        with mlflow.start_run(run_id=run_id):
+            mlflow.log_metrics({"f1_macro_test_propre": stats_propre[nom]["f1_macro"],
+                                "exactitude_test_propre": stats_propre[nom]["exactitude"],
+                                "robustesse_f1": float(ligne["robustesse_f1"]),
+                                "temps_cpu_ms": float(ligne["temps CPU (ms/img)"])})
+            mlflow.set_tag("selection", "choisi" if nom == choisi else "non")
+            mlflow.set_tag("selection_raison", decision["raison"][:250])
+            if nom == choisi:
+                mlflow.log_param("seuil_confiance", seuil)
+                for f in ["matrices_confusion_test.png", "robustesse.png", "drift_ks.png",
+                          "seuils_confiance.csv", "metriques.json", "selection.json"]:
+                    mlflow.log_artifact(str(dossier_res / f))
+
+    print(f"\nOK {choisi} exporté -> models/model_V1.pt + model_V1.onnx (écart ONNX {ecart:.1e})")
     print(json.dumps(final, indent=2, ensure_ascii=False))
 
 
