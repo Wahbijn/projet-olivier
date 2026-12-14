@@ -14,20 +14,21 @@ il répond **« incertain »** au lieu de risquer un mauvais diagnostic.
 
 ---
 
-## 📊 Résultats principaux
+## 📊 Résultats
 
-| Modèle | F1 macro (test Uğuz) | Exactitude binaire Zeytin (drift) | Paramètres | Temps CPU / image |
-| :--- | :---: | :---: | :---: | :---: |
-| **ResNet50 (déployé)** | 0,974 | **0,922** | 23,5 M | 81 ms |
-| EfficientNet-B0 | **0,985** | 0,795 | 4,0 M | 34 ms |
-| EfficientNet-B0 (augmentation renforcée) | 0,969 | 0,894 | 4,0 M | 34 ms |
+> **Note :** les chiffres des versions précédentes (test externe Zeytin) ont été retirés. Ils seront
+> régénérés par le nouveau pipeline (recadrage YOLO, découpage unique par groupe, évaluation de robustesse) :
+> le tableau ci-dessous sera rempli à partir de `reports/classification/comparaison_modeles.csv`,
+> `robustesse.csv` et `selection.json` après `dvc repro`.
 
-- **Modèle retenu : ResNet50**, le plus robuste sur des images venant d'une autre source.
-- **Seuil de confiance : 0,8.** Il rejette 4,8 % des images Uğuz et intercepte 69 % des erreurs sur Zeytin.
-- **Qualité des données :** 107 groupes de doublons fuyaient entre le train et le test d'origine d'Uğuz.
-  Ils ont été supprimés avant notre propre découpage.
+| Modèle | F1 macro (test propre) | F1 macro moyenne (corruptions) | Chute relative | Paramètres | Temps CPU / image |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| *à regénérer* | | | | | |
 
-Le détail complet est dans [`notebooks/analysis.ipynb`](notebooks/analysis.ipynb).
+Le modèle déployé est choisi par une règle explicite (`params.yaml > selection`, voir plus bas) et
+le choix ainsi que sa raison sont écrits dans `reports/classification/selection.json`.
+
+Le détail de l'analyse historique (notebook Kaggle) est dans [`notebooks/analysis.ipynb`](notebooks/analysis.ipynb).
 
 ---
 
@@ -39,8 +40,7 @@ projet-olivier/
 ├── api/                      # API FastAPI (/health, /predict) + Dockerfile
 ├── params.yaml               # hyperparamètres (suivis par DVC)
 ├── configs/                  # config.yaml (chemins, classes, déploiement)
-├── data/                     # DVC, hors Git : raw/ (uguz/, source_1 archivé hors projet), processed/, interim/
-│   └── preprocessing/        # splits.csv : découpage de référence (versionné)
+├── data/                     # DVC, hors Git : raw/uguz, interim/ (manifest du découpage), processed/ (crops, 224 px)
 ├── docs/
 │   ├── audit.md              # audit du dépôt (constats et corrections)
 │   └── detection_pipeline.md # pipeline de détection YOLO : étapes, sources, commandes
@@ -76,28 +76,22 @@ projet-olivier/
 
 ## 🗂️ Données
 
-Deux jeux publics Kaggle (à télécharger, ils ne sont pas inclus dans le dépôt) :
+Un seul jeu public Kaggle (non inclus dans le dépôt, suivi par DVC via `data/raw/uguz.dvc`) :
 
-| Jeu | Images | Rôle | Lien |
+| Jeu | Images | Classes | Lien |
 | :--- | :---: | :--- | :--- |
-| Olive Leaf Image Dataset (Uğuz & Uysal, 2021) | 3 400 | Entraînement / validation / test | [Kaggle](https://www.kaggle.com/datasets/habibulbasher01644/olive-leaf-image-dataset) |
-| Zeytin | 954 | Test externe (drift), évalué en sain / malade | [Kaggle](https://www.kaggle.com/datasets/serhathoca/zeytin) |
+| Olive Leaf Image Dataset (Uğuz & Uysal, 2021) | 3 400 | healthy, aculus, peacock_spot | [Kaggle](https://www.kaggle.com/datasets/habibulbasher01644/olive-leaf-image-dataset) |
 
-Après dédoublonnage, il reste **4 120 images** : 2 216 pour le train, 475 pour la validation,
-475 pour le test et 954 en externe.
+Placer le jeu ainsi (ou `dvc pull`) : `data/raw/uguz/dataset/{train,test}/{Healthy,aculus_olearius,olive_peacock_spot}/...`
 
-Après téléchargement, placer les deux jeux ainsi (les chemins de `splits.csv` sont relatifs à `data/raw/`) :
+**Découpage unique.** L'étape `detection_dataset` regroupe les images d'une même feuille (quasi-doublons
+et copies augmentées), dédoublonne, puis produit `data/interim/detection_manifest.csv` avec un split
+`train / val / test` **par groupe** (ratios dans `params.yaml > detection.decoupage`, 70 / 20 / 10).
+Ce manifest est le seul découpage du projet : le détecteur YOLO et tous les classifieurs l'utilisent.
+Une feuille n'apparaît donc jamais dans deux splits (testé dans `tests/test_split.py`).
 
-```
-data/raw/
-├── uguz/dataset/{train,test}/{Healthy,aculus_olearius,olive_peacock_spot}/...
-└── zeytin/{sağlam,hastalıklı}/...
-```
-
-Puis vérifier que tout est en place : `python -m src.data.preprocessing`
-
-> Les images Zeytin « hastalıklı » (malades) sont étiquetées `malade` : ce jeu sert uniquement
-> d'évaluation binaire sain / malade (voir notebook, section 8).
+Il n'y a **pas de jeu externe** : la robustesse du modèle est mesurée par des corruptions déterministes
+du test (voir « Robustesse et sélection »).
 
 ---
 
@@ -169,23 +163,54 @@ Sur une autre machine, le chemin du remote `local` se change avec
 ### Pipeline complet (DVC)
 
 ```bash
-dvc repro                         # préparation → entraînement des 4 modèles → évaluation + export
-dvc repro entrainement@resnet50_baseline   # un seul modèle
-dvc metrics show                  # métriques du modèle déployé (reports/classification/metriques.json)
+dvc pull                          # données, crops et modèles depuis le remote par défaut (voir « Remotes DVC »)
+dvc repro                         # reproduction complète (détection → recadrage → préparation → 6 modèles → évaluation)
+dvc repro entrainement@swin_t     # un seul modèle
+dvc metrics show                  # métriques du modèle choisi (reports/classification/metriques.json)
 dvc params diff                   # hyperparamètres modifiés depuis le dernier commit
+dvc dag                           # graphe du pipeline
 ```
 
-DVC ne relance que les étapes dont une dépendance (code, données, `params.yaml`) a changé.
+Chaîne du pipeline :
+
+```
+detection_dataset ─► annotation ─► entrainement_yolo ─► recadrage ─► preparation ─► entrainement@<modele> ─► evaluation
+   (découpage UNIQUE)                                    (crop YOLO)   (224 px)        (6 classifieurs)       (robustesse, sélection, export)
+```
+
+DVC ne relance que les étapes dont une dépendance (code, données, `params.yaml`, `configs/config.yaml`) a changé.
 Les étapes peuvent aussi être lancées une par une :
 
 ```bash
-python -m src.features.feature_extraction              # images 224x224 -> data/processed/images_224.npy
+python -m src.features.recadrage                       # crops YOLO -> data/processed/crops/
+python -m src.features.feature_extraction              # crops -> data/processed/images_224.npy
 python -m src.models.train --modele resnet50_baseline  # un modèle de params.yaml
-python -m src.models.evaluate                          # comparaison, drift, seuils, export model_V1.pt / .onnx
+python -m src.models.evaluate                          # robustesse, sélection, seuils, export model_V1.pt / .onnx
 ```
 
-Le découpage `data/preprocessing/splits.csv` est la référence des résultats ci-dessus ; il ne se régénère
-qu'explicitement (`python -m src.data.preprocessing --regenerer`).
+**Petit essai (smoke test)** : dans `params.yaml`, `debug.max_images: 24` et `debug.epochs: 1` puis
+`dvc repro` (ou les commandes ci-dessus) : tout le chemin est exécuté en quelques minutes. Remettre `null`
+ensuite, et **ne jamais committer ces valeurs**.
+
+### Robustesse et sélection
+
+Il n'y a pas de jeu externe. La généralisation est évaluée par des **corruptions déterministes** du test
+(`src/evaluation/corruptions.py`, paramètres dans `params.yaml > robustesse`) : luminosité basse et haute,
+flou gaussien, bruit gaussien, compression JPEG, décalage de balance des couleurs, rotation légère avec
+fond changé. Chaque type est testé à trois sévérités, avec une graine fixe.
+
+Règle de choix du modèle déployé (`params.yaml > selection`) : parmi les modèles dont la F1 macro sur le
+test propre est **≥ `f1_min`** et dont le temps CPU par image est **≤ `budget_cpu_ms`**, on prend celui qui
+**maximise la F1 macro moyenne sur les corruptions** (`robustesse_f1`). Si aucun modèle n'est éligible, on
+retient la meilleure F1 propre et la raison est écrite. Le résultat est dans
+`reports/classification/selection.json` (et dans les tags MLflow).
+
+### Recadrage YOLO (parité entraînement / service)
+
+Chaque photo est d'abord recadrée sur la feuille par `yolo_best.pt` (boîte la plus confiante, marge
+`recadrage.marge`). Sans détection, l'image entière est utilisée et le drapeau `fallback` est signalé.
+Le même `recadrer()` sert à l'entraînement (étape `recadrage`) et à l'API (`/predict` renvoie
+`recadrage_boite` et `recadrage_fallback`).
 
 ### API et interface
 
