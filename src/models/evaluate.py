@@ -3,7 +3,7 @@
 Lancement (après src/models/train.py) :
     python -m src.models.evaluate
 
-Pour chaque modèle de configs/param.yaml présent dans models/ :
+Pour chaque modèle de params.yaml présent dans models/ :
     - test Uğuz (3 classes) : exactitude, F1 macro, matrice de confusion
     - test externe Zeytin (binaire sain / malade) : exactitude, F1, faux malades, malades manqués
     - coût : paramètres, taille, temps CPU par image

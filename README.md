@@ -37,7 +37,8 @@ Le détail complet est dans [`notebooks/analysis.ipynb`](notebooks/analysis.ipyn
 projet-olivier/
 ├── .github/workflows/ci.yml  # tests, build de l'interface et de l'image API à chaque push / PR
 ├── api/                      # API FastAPI (/health, /predict) + Dockerfile
-├── configs/                  # config.yaml (chemins, classes, déploiement), param.yaml (hyperparamètres)
+├── params.yaml               # hyperparamètres (suivis par DVC)
+├── configs/                  # config.yaml (chemins, classes, déploiement)
 ├── data/                     # DVC, hors Git : raw/ (uguz/, source_1 archivé hors projet), processed/, interim/
 │   └── preprocessing/        # splits.csv : découpage de référence (versionné)
 ├── docs/
@@ -134,11 +135,31 @@ copy .env.example .env                  # puis renseigner MLFLOW_TRACKING_USERNA
 dvc remote modify origin --local auth basic
 dvc remote modify origin --local user <identifiant-dagshub>
 dvc remote modify origin --local password <jeton-dagshub>
-dvc pull                                # le remote origin est déjà défini dans .dvc/config
+dvc pull                                # remote par défaut : local (voir ci-dessous)
 pytest
 ```
 
-Le remote est `https://dagshub.com/olive-cad-team/projet-olivier.dvc`.
+### Remotes DVC
+
+Deux remotes sont définis dans `.dvc/config` :
+
+| Nom | Emplacement | Rôle |
+| :--- | :--- | :--- |
+| `local` | `D:/dev/dvc-store` (hors dépôt) | **par défaut** : stockage local rapide, utilisé par `dvc pull/push` |
+| `origin` | `https://dagshub.com/olive-cad-team/projet-olivier.dvc` | sauvegarde distante (identifiants dans `.dvc/config.local`) |
+
+Basculer le remote par défaut :
+
+```bash
+dvc remote default origin     # utiliser DagsHub
+dvc remote default local      # revenir au stockage local
+dvc push -r origin            # copier le cache local vers DagsHub (sauvegarde)
+dvc pull -r origin            # récupérer depuis DagsHub sans changer le défaut
+```
+
+Le dossier `D:/dev/dvc-store` doit exister avant le premier `dvc push` : `mkdir D:/dev/dvc-store`.
+Sur une autre machine, le remote `local` pointe vers un chemin local différent : utiliser
+`dvc remote modify --local local url <chemin>` (écrit dans `.dvc/config.local`, non versionné) ou `dvc pull -r origin`.
 
 ---
 
@@ -153,12 +174,12 @@ dvc metrics show                  # métriques du modèle déployé (reports/cla
 dvc params diff                   # hyperparamètres modifiés depuis le dernier commit
 ```
 
-DVC ne relance que les étapes dont une dépendance (code, données, `configs/param.yaml`) a changé.
+DVC ne relance que les étapes dont une dépendance (code, données, `params.yaml`) a changé.
 Les étapes peuvent aussi être lancées une par une :
 
 ```bash
 python -m src.features.feature_extraction              # images 224x224 -> data/processed/images_224.npy
-python -m src.models.train --modele resnet50_baseline  # un modèle de configs/param.yaml
+python -m src.models.train --modele resnet50_baseline  # un modèle de params.yaml
 python -m src.models.evaluate                          # comparaison, drift, seuils, export model_V1.pt / .onnx
 ```
 

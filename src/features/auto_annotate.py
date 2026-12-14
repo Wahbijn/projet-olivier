@@ -8,7 +8,7 @@ DVC stage `annotation`: automatic YOLO bounding boxes (method of the OLIVE-CAD p
 Usage:
     python -m src.features.auto_annotate
 
-Inputs:  data/interim/detection_manifest.csv, configs/config.yaml, configs/param.yaml
+Inputs:  data/interim/detection_manifest.csv, configs/config.yaml, params.yaml
 Outputs:
     data/processed/yolo/images/{train,val,test}/*.jpg
     data/processed/yolo/labels/{train,val,test}/*.txt
@@ -84,7 +84,7 @@ def dessiner(img, boite, texte, fallback):
 
 def main():
     classes = charger_yaml("configs/config.yaml")["detection"]["classes"]
-    p = charger_yaml("configs/param.yaml")["detection"]["annotation"]
+    p = charger_yaml("params.yaml")["detection"]["annotation"]
 
     for dossier in (SORTIE, REVUE):
         if dossier.exists():

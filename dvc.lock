@@ -10,9 +10,15 @@ stages:
       nfiles: 3400
     - path: src/data/make_detection_dataset.py
       hash: md5
-      md5: 621b51864723d797981e3a89150d4932
-      size: 8731
+      md5: 3eeafce684892d291ce43a0949afef5f
+      size: 8724
     params:
+      params.yaml:
+        detection.decoupage:
+          train: 0.7
+          val: 0.2
+          test: 0.1
+          seed: 42
       configs/config.yaml:
         detection.correspondance_classes:
           Healthy: healthy
@@ -23,12 +29,6 @@ stages:
           Kus_Gozu_Mantari: peacock_spot
         detection.sources:
         - data/raw/uguz/dataset
-      configs/param.yaml:
-        detection.decoupage:
-          train: 0.7
-          val: 0.2
-          test: 0.1
-          seed: 42
     outs:
     - path: data/interim/detection_manifest.csv
       hash: md5
@@ -56,15 +56,10 @@ stages:
       nfiles: 3400
     - path: src/features/auto_annotate.py
       hash: md5
-      md5: 4e363cd2f9ad6b28b8fa3fb6d7be4d13
-      size: 6081
+      md5: 009ec09c6a69559c38b1465c862b397b
+      size: 6067
     params:
-      configs/config.yaml:
-        detection.classes:
-        - healthy
-        - aculus
-        - peacock_spot
-      configs/param.yaml:
+      params.yaml:
         detection.annotation:
           marge: 0.05
           hsv_min:
@@ -77,6 +72,11 @@ stages:
           - 255
           aire_min: 0.02
           revue_par_classe: 30
+      configs/config.yaml:
+        detection.classes:
+        - healthy
+        - aculus
+        - peacock_spot
     outs:
     - path: data/processed/yolo
       hash: md5
@@ -102,15 +102,10 @@ stages:
       nfiles: 6574
     - path: src/models/train_yolo.py
       hash: md5
-      md5: 21368312ba89872249f34622945ead29
-      size: 5419
+      md5: 755656bc9e4f99c309c16c1bc6e48ff6
+      size: 5405
     params:
-      configs/config.yaml:
-        detection.classes:
-        - healthy
-        - aculus
-        - peacock_spot
-      configs/param.yaml:
+      params.yaml:
         detection.yolo:
           experience: olive-detection
           modele: models/pretrained/yolo11n.pt
@@ -121,6 +116,11 @@ stages:
           workers: 2
           seed: 42
           conf_image: 0.25
+      configs/config.yaml:
+        detection.classes:
+        - healthy
+        - aculus
+        - peacock_spot
     outs:
     - path: models/yolo_best.pt
       hash: md5

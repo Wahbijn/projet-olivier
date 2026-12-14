@@ -1,5 +1,5 @@
 # Pipeline reproductible : `dvc repro` relance uniquement les étapes dont une dépendance a changé
-# (code, données, configs/param.yaml). Voir README, section « Pipeline ».
+# (code, données, params.yaml). Voir README, section « Pipeline ».
 #
 #   data/raw + splits.csv ─► preparation ─► entrainement@<modele> ─► evaluation ─► model_V1.pt/.onnx
 #
@@ -34,7 +34,7 @@ stages:
         - data/processed/images_224.npy
         - data/preprocessing/splits.csv
       params:
-        - configs/param.yaml:
+        - params.yaml:
             - modeles.${item}
             - entrainement
             - augmentation
@@ -84,7 +84,7 @@ stages:
       - configs/config.yaml:
           - detection.sources
           - detection.correspondance_classes
-      - configs/param.yaml:
+      - params.yaml:
           - detection.decoupage
     outs:
       - data/interim/detection_manifest.csv
@@ -103,7 +103,7 @@ stages:
     params:
       - configs/config.yaml:
           - detection.classes
-      - configs/param.yaml:
+      - params.yaml:
           - detection.annotation
     outs:
       - data/processed/yolo
@@ -120,7 +120,7 @@ stages:
     params:
       - configs/config.yaml:
           - detection.classes
-      - configs/param.yaml:
+      - params.yaml:
           - detection.yolo
     outs:
       - models/yolo_best.pt

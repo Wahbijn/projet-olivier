@@ -1,4 +1,4 @@
-"""Entraînement d'un modèle défini dans configs/param.yaml (notebook, section 6).
+"""Entraînement d'un modèle défini dans params.yaml (notebook, section 6).
 
 Lancement (depuis la racine du projet) :
     python -m src.models.train --modele resnet50_baseline
@@ -73,7 +73,7 @@ def predire(modele, loader, appareil):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--modele", required=True, help="clé de configs/param.yaml > modeles")
+    ap.add_argument("--modele", required=True, help="clé de params.yaml > modeles")
     ap.add_argument("--sans-preentrainement", action="store_true",
                     help="poids aléatoires (tests rapides uniquement)")
     args = ap.parse_args()

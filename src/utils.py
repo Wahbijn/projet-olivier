@@ -13,7 +13,7 @@ load_dotenv(RACINE / ".env")                           # MLFLOW_TRACKING_URI, id
 
 
 def charger_yaml(nom: str) -> dict:
-    """Lit configs/<nom> (ex. "config.yaml", "param.yaml")."""
+    """Lit configs/<nom> (ex. "config.yaml")."""
     with open(RACINE / "configs" / nom, encoding="utf-8") as f:
         return yaml.safe_load(f)
 
@@ -23,7 +23,9 @@ def charger_config() -> dict:
 
 
 def charger_params() -> dict:
-    return charger_yaml("param.yaml")
+    """Lit params.yaml à la racine : hyperparamètres suivis par DVC (dvc params diff)."""
+    with open(RACINE / "params.yaml", encoding="utf-8") as f:
+        return yaml.safe_load(f)
 
 
 def fixer_graine(graine: int):
