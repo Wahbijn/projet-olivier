@@ -40,3 +40,6 @@ reports/data_validation/*/examples/
 # RAG : documents téléchargés et index reconstruit en local
 data/rag/docs/*
 data/rag/index/*
+
+# Local agent and editor settings (never commit)
+.claude/settings.local.json
