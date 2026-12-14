@@ -1,20 +1,21 @@
-# Hyperparamètres d'entraînement (valeurs utilisées dans notebooks/analysis.ipynb)
-# Utilisés par src/models/train.py et suivis par DVC (dvc params diff).
+# Hyperparamètres du projet, suivis par DVC (dvc params diff). Chemins et classes : configs/config.yaml.
 
 decoupage:
-  train: 0.70
-  val: 0.15
-  test: 0.15
-  stratifie: true
-  seed: 42
+  seed: 42                # graine du découpage par groupe et de l'entraînement
+  # Les ratios train/val/test sont dans detection.decoupage : UN SEUL découpage pour le détecteur
+  # et les classifieurs (aucune copie d'une même feuille dans deux splits).
+
+recadrage:                # YOLO -> crop de la feuille, appliqué à TOUTES les images (train, val, test)
+  marge: 0.10             # marge ajoutée autour de la boîte la plus confiante (fraction de la taille)
+  conf: 0.25              # seuil de confiance minimal ; sous ce seuil : image entière + drapeau fallback
 
 entrainement:
-  batch_size: 32
+  batch_size: 16          # 16 : au-delà (24+), cuDNN fp16 (AMP) produit des NaN sur GTX 1650 (voir docs/architecture.md)
   optimiseur: AdamW
   perte: cross_entropy
   precision_mixte: true
   metrique_selection: f1_macro_val
-  num_workers: 2          # 2 conseillé sous Windows
+  num_workers: 0          # 0 : stable sous Windows (2 workers ont planté en smoke test : DataLoader worker exited)
 
 augmentation:
   random_resized_crop_scale: [0.8, 1.0]
@@ -23,8 +24,29 @@ augmentation:
   color_jitter_standard: {brightness: 0.2, contrast: 0.2, saturation: 0.2}
   color_jitter_renforce: {brightness: 0.5, contrast: 0.5, saturation: 0.3, hue: 0.03}
 
+robustesse:               # évaluation de robustesse sur le test (remplace l'ancien test externe)
+  seed: 42                # toutes les corruptions sont déterministes à graine fixe
+  corruptions:            # trois sévérités par type, de la plus faible à la plus forte
+    luminosite_basse: [0.7, 0.5, 0.3]        # facteur multiplicatif
+    luminosite_haute: [1.3, 1.6, 2.0]
+    flou_gaussien: [1.0, 2.0, 3.0]           # rayon (pixels)
+    bruit_gaussien: [10, 25, 40]             # écart-type (sur 0-255)
+    compression_jpeg: [60, 30, 10]           # qualité JPEG
+    balance_couleurs: [0.1, 0.2, 0.3]        # décalage par canal (signe tiré à la graine)
+    rotation_fond: [5, 10, 20]               # rotation en degrés, fond remplacé par une couleur aléatoire
+
+selection:                # règle de choix du modèle déployé (evaluate.py -> selection.json)
+  metrique: robustesse_f1       # on maximise la F1 macro moyenne sur les corruptions
+  f1_min: 0.95                  # contrainte : F1 macro sur le test propre >= f1_min
+  budget_cpu_ms: 150            # contrainte : temps CPU par image <= budget
+  marge_promotion: 0.005        # (Phase 3) écart minimal pour promouvoir un challenger
+
+debug:                          # SMOKE TESTS UNIQUEMENT : null en production
+  max_images: null              # ex. 24 : limite recadrage/préparation/évaluation à N images par split
+  epochs: null                  # ex. 1 : remplace epochs_max de chaque modèle
+
 detection:
-  decoupage:                       # découpage propre à la détection (après dédoublonnage inter-sources)
+  decoupage:                       # découpage par groupe : UNIQUE pour YOLO et classifieurs
     train: 0.7
     val: 0.2
     test: 0.1
@@ -33,7 +55,7 @@ detection:
     seuil: auto                 # auto = calibrated on different-class neighbours, or a number (e.g. 0.97)
     quantile_calibration: 0.995
     seuil_min: 0.90
-    batch: 32 
+    batch: 32
   annotation:
     marge: 0.05                 # marge autour de la boîte (fraction de la taille)
     hsv_min: [10, 30, 25]       # plus large que le vert pur : garde les zones jaunies / tachées
@@ -58,7 +80,6 @@ modeles:
     epochs_max: 15
     patience: 4
     color_jitter: standard
-    deploye: true
   efficientnet_b0_lr1e-4:
     architecture: efficientnet_b0
     lr: 1.0e-4
@@ -77,3 +98,17 @@ modeles:
     epochs_max: 20
     patience: 6
     color_jitter: renforce
+  convnext_tiny:
+    architecture: convnext_tiny
+    lr: 1.0e-4
+    epochs_max: 15
+    patience: 4
+    color_jitter: standard
+    batch_size: 16           # GTX 1650 4 Go
+  swin_t:
+    architecture: swin_t
+    lr: 5.0e-5
+    epochs_max: 15
+    patience: 4
+    color_jitter: standard
+    batch_size: 16           # GTX 1650 4 Go ; Grad-CAM via reconstruction des jetons (voir architectures.py)

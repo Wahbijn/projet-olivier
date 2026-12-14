@@ -47,15 +47,19 @@ class OliveDataset(Dataset):
 
 
 def charger_donnees(classes):
-    """Images préparées + splits.csv. Zeytin (externe) : 0 = sain, 1 = malade."""
+    """Images préparées (images_224.npy) + manifest des crops (même ordre).
+
+    Un seul découpage, celui du détecteur (groupes de feuilles) : train / val / test."""
     config = charger_config()
-    splits = pd.read_csv(RACINE / config["donnees"]["splits"])
+    manifest = pd.read_csv(RACINE / config["donnees"]["crops"] / "manifest.csv")
     X = np.load(chemin_images_preparees(), mmap_mode="r")
-    assert len(X) == len(splits), "images_224.npy ne correspond pas à splits.csv : relancer la préparation"
+    assert len(X) == len(manifest), "images_224.npy ne correspond pas au manifest des crops : relancer la préparation"
     index = {c: i for i, c in enumerate(classes)}
-    y = splits["classe"].map(lambda c: index.get(c, 1)).to_numpy()   # "malade" -> 1 (binaire)
-    idx = {s: splits.index[splits["split"] == s].to_numpy() for s in ["train", "val", "test", "externe"]}
-    return X, y, idx, splits
+    y = manifest["classe"].map(index)
+    assert not y.isna().any(), "classe absente de configs/config.yaml > classes"
+    y = y.to_numpy().astype(int)
+    idx = {s: manifest.index[manifest["split"] == s].to_numpy() for s in ["train", "val", "test"]}
+    return X, y, idx, manifest
 
 
 @torch.no_grad()
@@ -94,8 +98,9 @@ def main():
     jitter = params["augmentation"][f"color_jitter_{p['color_jitter']}"]
     transfo_train, transfo_eval = transformations(taille, jitter)
     nw = ent.get("num_workers", 2)
+    lot = p.get("batch_size", ent["batch_size"])
     loaders = {
-        "train": DataLoader(OliveDataset(y, idx["train"], transfo_train), batch_size=ent["batch_size"],
+        "train": DataLoader(OliveDataset(y, idx["train"], transfo_train), batch_size=lot,
                             shuffle=True, num_workers=nw, persistent_workers=nw > 0),
         "val": DataLoader(OliveDataset(y, idx["val"], transfo_eval), batch_size=64,
                           num_workers=nw, persistent_workers=nw > 0),
@@ -121,19 +126,19 @@ def main():
         mlflow.log_params({
             "modele": p["architecture"], "lr": p["lr"], "patience": p["patience"],
             "epochs_max": p["epochs_max"], "color_jitter": p["color_jitter"],
-            "batch_size": ent["batch_size"], "optimiseur": ent["optimiseur"], "taille_entree": taille,
-            "decoupage": "70/15/15 stratifie apres dedoublonnage", "seed": params["decoupage"]["seed"],
+            "batch_size": lot, "optimiseur": ent["optimiseur"], "taille_entree": taille,
+            "decoupage": str(params["detection"]["decoupage"]), "seed": params["decoupage"]["seed"],
             "preentraine": not args.sans_preentrainement,
         })
         mlflow.set_tags({
-            "version_splits": empreinte_fichier(RACINE / config["donnees"]["splits"])[:12],
+            "version_splits": empreinte_fichier(RACINE / config["donnees"]["manifeste"])[:12],
             "commit_git": commit_git(),
             "appareil": appareil,
-            "deploye": "candidat" if p.get("deploye") else "non",
         })
 
         meilleur_f1, attente, historique, debut_total = -1.0, 0, [], time.time()
-        for epoch in range(1, p["epochs_max"] + 1):
+        epochs = params.get("debug", {}).get("epochs") or p["epochs_max"]   # debug.epochs : smoke tests
+        for epoch in range(1, epochs + 1):
             debut = time.time()
             modele.train()
             somme_perte, bons, total = 0.0, 0, 0
@@ -143,6 +148,9 @@ def main():
                 with torch.autocast(device_type="cuda", enabled=(appareil == "cuda")):
                     sorties = modele(images)
                     perte = critere(sorties, etiquettes)
+                if not torch.isfinite(perte):          # arrêt explicite plutôt qu'un entraînement silencieusement NaN
+                    raise RuntimeError(f"Perte non finie (époque {epoch}) : réduire batch_size ou "
+                                       "désactiver precision_mixte dans params.yaml")
                 scaler.scale(perte).backward()
                 scaler.step(optimiseur)
                 scaler.update()
@@ -177,7 +185,7 @@ def main():
                     "meilleur_f1_val": meilleur_f1,
                     "mlflow_run_id": run.info.run_id,
                 }, chemin_modele)
-                print("   ↳ meilleur modèle sauvegardé")
+                print("   -> meilleur modèle sauvegardé")
             else:
                 attente += 1
                 if attente >= p["patience"]:

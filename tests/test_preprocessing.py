@@ -1,13 +1,11 @@
-"""Tests du prétraitement et du découpage (lancement : pytest)."""
+"""Tests du prétraitement et des architectures (lancement : pytest)."""
 import numpy as np
-import pandas as pd
 import pytest
+import torch
 from PIL import Image
 
-from src.data.preprocessing import migrer, migrer_chemin
 from src.features.feature_extraction import preparer_image, transformations
-from src.models.architectures import creer_modele
-from src.utils import RACINE, charger_config
+from src.models.architectures import ARCHITECTURES, couche_gradcam, creer_modele, sortie_en_bchw
 
 
 def test_preparer_image_carre_et_taille():
@@ -31,42 +29,21 @@ def test_transformations_sortie_normalisee():
         assert tuple(y.shape) == (3, 224, 224)
 
 
-def test_migration_chemins_kaggle():
-    assert migrer_chemin("/kaggle/input/datasets/habibulbasher01644/olive-leaf-image-dataset/"
-                         "dataset/train/Healthy/B-171.JPG") == "uguz/dataset/train/Healthy/B-171.JPG"
-    assert migrer_chemin("/kaggle/input/datasets/serhathoca/zeytin/sağlam/a.png") == "zeytin/sağlam/a.png"
-    df = pd.DataFrame({"chemin": ["/kaggle/input/datasets/serhathoca/zeytin/hastalıklı/b.png"],
-                       "source": ["zeytin"], "classe": ["aculus"], "split": ["externe"]})
-    assert migrer(df).loc[0, "classe"] == "malade"
-
-
-@pytest.fixture(scope="module")
-def splits():
-    return pd.read_csv(RACINE / charger_config()["donnees"]["splits"])
-
-
-def test_splits_chemins_relatifs(splits):
-    assert not splits["chemin"].str.startswith("/").any()
-    assert set(splits["chemin"].str.split("/").str[0]) == {"uguz", "zeytin"}
-
-
-def test_splits_sans_fuite(splits):
-    # chaque image n'apparaît qu'une fois, et Zeytin reste un test externe
-    assert not splits["chemin"].duplicated().any()
-    assert set(splits.loc[splits["source"] == "zeytin", "split"]) == {"externe"}
-    assert set(splits.loc[splits["source"] == "uguz", "split"]) == {"train", "val", "test"}
-
-
-def test_splits_classes_coherentes(splits):
-    classes = set(charger_config()["classes"])
-    uguz = splits[splits["source"] == "uguz"]
-    assert set(uguz["classe"]) == classes
-    assert set(splits.loc[splits["source"] == "zeytin", "classe"]) <= {"healthy", "malade"}
-
-
-@pytest.mark.parametrize("architecture", ["resnet50", "efficientnet_b0"])
+@pytest.mark.parametrize("architecture", list(ARCHITECTURES))
 def test_architectures_trois_sorties(architecture):
-    import torch
     m = creer_modele(architecture, 3, pretrained=False).eval()
     with torch.no_grad():
         assert tuple(m(torch.zeros(1, 3, 224, 224)).shape) == (1, 3)
+
+
+@pytest.mark.parametrize("architecture", list(ARCHITECTURES))
+def test_gradcam_couche_et_format_bchw(architecture):
+    """Grad-CAM : la couche existe et son activation se ramène en (B, C, H, W)."""
+    m = creer_modele(architecture, 3, pretrained=False).eval()
+    capture = {}
+    couche_gradcam(m, architecture).register_forward_hook(lambda mod, e, s: capture.setdefault("s", s))
+    with torch.no_grad():
+        m(torch.zeros(1, 3, 224, 224))
+    bchw = sortie_en_bchw(capture["s"], architecture)
+    assert bchw.dim() == 4 and bchw.shape[0] == 1 and bchw.shape[1] > 1   # channels en 2e position
+    assert bchw.shape[2] == bchw.shape[3]                                   # carte spatiale carrée
