@@ -39,7 +39,7 @@ detection:
     kus_gozu_mantari: peacock_spot
 ```
 
-## 3. `configs/param.yaml` — add this section
+## 3. `params.yaml` — add this section
 
 ```yaml
 detection:
@@ -78,7 +78,7 @@ detection:
       - configs/config.yaml:
           - detection.sources
           - detection.correspondance_classes
-      - configs/param.yaml:
+      - params.yaml:
           - detection.decoupage
     outs:
       - data/interim/detection_manifest.csv
@@ -97,7 +97,7 @@ detection:
     params:
       - configs/config.yaml:
           - detection.classes
-      - configs/param.yaml:
+      - params.yaml:
           - detection.annotation
     outs:
       - data/processed/yolo
@@ -114,7 +114,7 @@ detection:
     params:
       - configs/config.yaml:
           - detection.classes
-      - configs/param.yaml:
+      - params.yaml:
           - detection.yolo
     outs:
       - models/yolo_best.pt

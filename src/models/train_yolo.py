@@ -4,7 +4,7 @@ DVC stage `entrainement_yolo`: train the YOLO leaf-disease detector and evaluate
 Usage:
     python -m src.models.train_yolo
 
-Inputs:  data/processed/yolo/, configs/param.yaml (detection.yolo)
+Inputs:  data/processed/yolo/, params.yaml (detection.yolo)
 Outputs:
     models/yolo_best.pt                   best weights (DVC out -> `dvc push`)
     reports/metrics_yolo.json             test metrics (DVC metric)
@@ -78,7 +78,7 @@ def main():
     from ultralytics import YOLO, settings
     settings.update({"mlflow": False})          # we log ourselves (run name, tags, artefacts)
 
-    p = charger_yaml("configs/param.yaml")["detection"]["yolo"]
+    p = charger_yaml("params.yaml")["detection"]["yolo"]
     data_yaml, noms = yaml_absolu()
     membre = os.getenv("TEAM_MEMBER", "unknown")
 

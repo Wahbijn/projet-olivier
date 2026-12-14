@@ -115,7 +115,7 @@ def decouper(elements, train, val, test, seed):
 
 def main():
     config = charger_yaml("configs/config.yaml")["detection"]
-    params = charger_yaml("configs/param.yaml")["detection"]
+    params = charger_yaml("params.yaml")["detection"]
     p_split, p_grp = params["decoupage"], params["regroupement"]
 
     print("1/5 Collecting...")
