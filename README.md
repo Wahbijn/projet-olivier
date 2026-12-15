@@ -164,8 +164,8 @@ Sur une autre machine, le chemin du remote `local` se change avec
 
 ```bash
 dvc pull                          # données, crops et modèles depuis le remote par défaut (voir « Remotes DVC »)
-dvc repro                         # reproduction complète (détection → recadrage → préparation → 6 modèles → évaluation)
-dvc repro entrainement@swin_t     # un seul modèle
+dvc repro                         # reproduction complète (détection → recadrage → préparation → 2 classifieurs → évaluation)
+dvc repro entrainement@efficientnet_b0_lr1e-4   # un seul modèle (les autres configurations supportées : docs/architecture.md)
 dvc metrics show                  # métriques du modèle choisi (reports/classification/metriques.json)
 dvc params diff                   # hyperparamètres modifiés depuis le dernier commit
 dvc dag                           # graphe du pipeline
