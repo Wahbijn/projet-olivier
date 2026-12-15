@@ -27,6 +27,11 @@ def charger(fenetre: int):
 
 @task(name="calculer-derive")
 def calculer(courant, total: int) -> dict:
+    # Lignes écrites avant l'ajout d'une variable (contraste, netteté) : exclues, pour ne pas fausser la comparaison
+    for v in drift.VARIABLES:
+        if v not in courant:
+            courant[v] = float("nan")
+    courant = courant.dropna(subset=drift.VARIABLES)
     if not drift.REFERENCE.exists():
         return {"statut": "reference_absente", "derive": None,
                 "conseil": "lancer dvc repro reference_monitoring"}

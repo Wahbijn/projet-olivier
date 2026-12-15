@@ -58,7 +58,7 @@ def enregistrer_prediction(resultat: dict, taille_octets: int, qualite: dict,
         "incertain": bool(cl["incertain"]),
         "accord": bool(co["accord"]),
         "yolo_class": det.get("yolo_class"),
-        "yolo_confidence": det.get("yolo_confidence"),
+        "yolo_confidence": float(det.get("yolo_confidence") or 0.0),   # 0 si aucune feuille (fallback), comme la référence
         "fallback": bool(det["fallback"]),
         "taille_octets": int(taille_octets),
         "luminosite": round(float(qualite["luminosite"]), 3),

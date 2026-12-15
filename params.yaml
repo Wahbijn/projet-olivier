@@ -91,14 +91,14 @@ modeles:
 
 validation_croisee:       # validation croisée par groupes (src/models/cross_validation.py) : lancée à la main
   modele: resnet50_baseline   # clé de modeles : architecture, lr et batch utilisés pour chaque pli
-  k: 5                        # nombre de plis (StratifiedGroupKFold : classes équilibrées, groupes jamais coupés)
-  epochs: 3                   # durée réduite par pli : estimation de la variance, pas un entraînement final
+  k: 3                         # nombre de plis (StratifiedGroupKFold : classes équilibrées, groupes jamais coupés)
+  epochs: 2                 # durée réduite par pli : estimation de la variance, pas un entraînement final
   seed: 42
 
 # Suivi en production (src/monitoring) : seuils de dérive et rotation des journaux
 monitoring:
   alpha_ks: 0.01            # seuil de p-value du test de Kolmogorov-Smirnov par variable
   seuil_derive: 0.30        # part de variables en dérive au-delà de laquelle l'alerte DriftDetecte se déclenche
-  fenetre_predictions: 100  # prédictions récentes comparées à la référence (assez court pour refléter le trafic actuel)
+  fenetre_predictions: 200  # prédictions récentes comparées à la référence (50 ne suffit pas : puissance trop faible)
   journal_max_mo: 5         # taille maximale d'un fichier JSONL avant rotation
   journal_fichiers: 3       # fichiers gardés après rotation

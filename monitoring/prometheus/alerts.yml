@@ -39,9 +39,9 @@ groups:
           resume: "La latence p95 de /predict dépasse 1 seconde."
 
       - alert: DriftDetecte
-        # part des variables suivies (luminosité, contraste, netteté, couleur) en dérive, calculée par drift.py
+        # part des variables suivies (confiance, luminosité, contraste, netteté, confiance YOLO) en dérive, calculée par drift.py
         expr: olive_drift_share > 0.30
         for: 5m
         labels: {severite: avertissement}
         annotations:
-          resume: "Dérive des photos reçues par rapport à la référence (Evidently)."
+          resume: "Dérive des photos reçues par rapport à la référence (test KS, rapport Evidently)."
