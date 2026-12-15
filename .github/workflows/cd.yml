@@ -91,6 +91,8 @@ jobs:
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           API_ADMIN_TOKEN: ${{ secrets.API_ADMIN_TOKEN }}
+          # Dossier fixe du projet sur le runner : modèles (dvc pull), mlflow.db, état des déploiements.
+          OLIVE_PROJECT_DIR: ${{ vars.OLIVE_PROJECT_DIR || 'D:\dev\projet-olivier' }}
         run: ./scripts/deploy.ps1 -Environnement staging -Tag "${{ needs.build-push.outputs.tag }}"
 
   # Production reste désactivée tant que prod.env et les réglages d'approbation
@@ -113,4 +115,6 @@ jobs:
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           API_ADMIN_TOKEN: ${{ secrets.API_ADMIN_TOKEN }}
+          # Dossier fixe du projet sur le runner : modèles (dvc pull), mlflow.db, état des déploiements.
+          OLIVE_PROJECT_DIR: ${{ vars.OLIVE_PROJECT_DIR || 'D:\dev\projet-olivier' }}
         run: ./scripts/deploy.ps1 -Environnement prod -Tag "${{ needs.build-push.outputs.tag }}"
