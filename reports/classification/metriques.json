@@ -1,0 +1,25 @@
+{
+  "modele": "resnet50_baseline",
+  "f1_macro_test_propre": 0.9627,
+  "exactitude_test_propre": 0.9632,
+  "robustesse_f1": 0.9138,
+  "seuil_confiance": 0.8,
+  "rejet_test_propre_pct": 11.66,
+  "ks_luminosite_D": 1.0,
+  "ks_confiance_D": 0.1706,
+  "selection": {
+    "choisi": "resnet50_baseline",
+    "metrique": "robustesse_f1",
+    "raison": "maximise robustesse_f1 (0.9138) parmi les modèles avec F1 propre >= 0.95 et CPU <= 150 ms",
+    "contraintes": {
+      "f1_min": 0.95,
+      "budget_cpu_ms": 150
+    },
+    "eligibles": [
+      "resnet50_baseline",
+      "efficientnet_b0_lr1e-4"
+    ],
+    "rejetes": {},
+    "donnees_md5": "b692ba3ea9bd"
+  }
+}
