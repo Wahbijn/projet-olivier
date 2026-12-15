@@ -86,29 +86,5 @@ modeles:
     epochs_max: 15
     patience: 4
     color_jitter: standard
-  efficientnet_b0_lr3e-4:
-    architecture: efficientnet_b0
-    lr: 3.0e-4
-    epochs_max: 20
-    patience: 6
-    color_jitter: standard
-  efficientnet_b0_augfort:
-    architecture: efficientnet_b0
-    lr: 3.0e-4
-    epochs_max: 20
-    patience: 6
-    color_jitter: renforce
-  convnext_tiny:
-    architecture: convnext_tiny
-    lr: 1.0e-4
-    epochs_max: 15
-    patience: 4
-    color_jitter: standard
-    batch_size: 16           # GTX 1650 4 Go
-  swin_t:
-    architecture: swin_t
-    lr: 5.0e-5
-    epochs_max: 15
-    patience: 4
-    color_jitter: standard
-    batch_size: 16           # GTX 1650 4 Go ; Grad-CAM via reconstruction des jetons (voir architectures.py)
+  # Modèles supportés mais non entraînés dans cette version du dépôt (convnext_tiny, swin_t,
+  # efficientnet_b0 lr3e-4 / augfort) : voir docs/architecture.md, section « Modèles supportés, non entraînés ».
