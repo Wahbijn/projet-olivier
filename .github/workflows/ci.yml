@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Installer ruff (version figée)
-        run: pip install ruff==0.6.9
+      - name: Installer ruff (même version que l'environnement de développement)
+        run: pip install ruff==0.17.7
       - name: "Lint (configuration dans pyproject.toml)"
         run: ruff check .
 
