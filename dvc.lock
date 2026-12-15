@@ -217,8 +217,8 @@ stages:
       size: 2341
     - path: src/models/train.py
       hash: md5
-      md5: 83c70113530882e0d314cf38db477ae1
-      size: 9506
+      md5: cd19f230e06f89e69d36f5a7a1dfb319
+      size: 9539
     params:
       params.yaml:
         augmentation:
@@ -253,12 +253,12 @@ stages:
     outs:
     - path: models/resnet50_baseline.pt
       hash: md5
-      md5: 5e4defc26fc66b505661a2899b91ad5c
+      md5: a05b2fff590085ae80e225b06e6bbb0c
       size: 94378427
     - path: reports/classification/historique_resnet50_baseline.csv
       hash: md5
-      md5: 60cbb90ff9dbcd2afbe7183aa1aa6168
-      size: 436
+      md5: a4054659adcbd538e63f8b2d6f643ef3
+      size: 1082
   entrainement@efficientnet_b0_lr1e-4:
     cmd: python -m src.models.train --modele efficientnet_b0_lr1e-4
     deps:
@@ -281,8 +281,8 @@ stages:
       size: 2341
     - path: src/models/train.py
       hash: md5
-      md5: 83c70113530882e0d314cf38db477ae1
-      size: 9506
+      md5: cd19f230e06f89e69d36f5a7a1dfb319
+      size: 9539
     params:
       params.yaml:
         augmentation:
@@ -317,12 +317,12 @@ stages:
     outs:
     - path: models/efficientnet_b0_lr1e-4.pt
       hash: md5
-      md5: 0e5fe06de289beb7c79943dae173a027
+      md5: edea5c3469eb9bbb5af17468dcc1607e
       size: 16350177
     - path: reports/classification/historique_efficientnet_b0_lr1e-4.csv
       hash: md5
-      md5: e8753f959fc4448af0a0c0fed4e6a79b
-      size: 920
+      md5: 63f5aeea7a0b4f6bb0087b126173fb4e
+      size: 917
   evaluation:
     cmd: python -m src.models.evaluate
     deps:
@@ -337,11 +337,11 @@ stages:
       size: 494635136
     - path: models/efficientnet_b0_lr1e-4.pt
       hash: md5
-      md5: 0e5fe06de289beb7c79943dae173a027
+      md5: edea5c3469eb9bbb5af17468dcc1607e
       size: 16350177
     - path: models/resnet50_baseline.pt
       hash: md5
-      md5: 5e4defc26fc66b505661a2899b91ad5c
+      md5: a05b2fff590085ae80e225b06e6bbb0c
       size: 94378427
     - path: src/evaluation/corruptions.py
       hash: md5
@@ -402,41 +402,41 @@ stages:
     outs:
     - path: models/model_V1.onnx
       hash: md5
-      md5: 8078ca98aed4d93cdb8e442db97db851
+      md5: 69b7eb965f5fc5d842a38451aab0860c
       size: 93974964
     - path: models/model_V1.pt
       hash: md5
-      md5: 32ce12be62047a4ac80c7e4b674c7618
+      md5: beb3656d4eeb40aa1ce50d3478512b73
       size: 94371077
     - path: reports/classification/comparaison_modeles.csv
       hash: md5
-      md5: 9d35719e86ca36793db7501c3e51a1f1
-      size: 262
+      md5: b6f543e298214b0eb3708cc430525236
+      size: 260
     - path: reports/classification/drift_ks.png
       hash: md5
-      md5: a979f2cb165f17ec682bb68f53fe10fb
-      size: 55637
+      md5: cb2d58141b1d2c260b56fb39eef85cee
+      size: 53754
     - path: reports/classification/matrices_confusion_test.png
       hash: md5
-      md5: 83df3eda4e9bbb2a876c3f0b23b75837
-      size: 33646
+      md5: e6a543d27ba64dd7b2647b8d297be0e8
+      size: 33444
     - path: reports/classification/metriques.json
       hash: md5
-      md5: aac81f99144c38287f36bd8b562cfbb3
-      size: 682
+      md5: ae65574fec83f986683afe3e4514e70f
+      size: 679
     - path: reports/classification/robustesse.csv
       hash: md5
-      md5: a1dc1f25d0a63a96adb322a07a8f04e2
-      size: 2474
+      md5: 5f601f1f6c4abfbd5772e48e059b6957
+      size: 2475
     - path: reports/classification/robustesse.png
       hash: md5
-      md5: d35cee056964b7cc4efe59f11b217f76
-      size: 64374
+      md5: 49d315fe1f6113b8c1b426e8ee781484
+      size: 57769
     - path: reports/classification/selection.json
       hash: md5
-      md5: 8bc76288c62347bf592f9ca56cf98b86
+      md5: a3c775d5986b8a9fa1a48e474fc41de2
       size: 381
     - path: reports/classification/seuils_confiance.csv
       hash: md5
-      md5: 3169c258bc8b17638ba9de3671e52053
-      size: 257
+      md5: 193a82a3902f81b283b290cdf6cad65a
+      size: 254
