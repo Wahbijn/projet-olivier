@@ -1,6 +1,8 @@
 """Dérive des données : compare les prédictions récentes de l'API à une référence (test propre).
 
-Variables suivies : confiance du classifieur, luminosité moyenne de la photo, confiance YOLO.
+Variables suivies : confiance du classifieur, luminosité, contraste, netteté de la photo, confiance YOLO.
+La confiance seule est saturée (médiane 1,0) et la luminosité seule ne voit ni le flou, ni le bruit,
+ni la compression : ce sont les mesures d'image qui détectent ces dérives (voir docs/monitoring.md).
 Pour chaque variable : test de Kolmogorov-Smirnov à deux échantillons ; la variable est « en dérive »
 si p < alpha. part_derive = variables en dérive / variables comparées (c'est la valeur exposée sur
 Prometheus, olive_drift_share, et comparée au seuil de params.yaml > monitoring > seuil_derive).
@@ -19,19 +21,47 @@ from src.utils import RACINE, charger_params
 
 DOSSIER_RAPPORTS = RACINE / "reports" / "monitoring"
 REFERENCE = DOSSIER_RAPPORTS / "reference.csv"
-VARIABLES = ["confiance", "luminosite", "yolo_confidence"]
+VARIABLES = ["confiance", "luminosite", "contraste", "nettete", "yolo_confidence"]
+
+
+COTE_ANALYSE = 512   # les mesures de qualité se font sur une version réduite (côté max), toujours la même
+
+
+def _gris_reduit(img: Image.Image) -> np.ndarray:
+    gris = img.convert("L")
+    if max(gris.size) > COTE_ANALYSE:
+        gris = gris.resize((round(gris.size[0] * COTE_ANALYSE / max(gris.size)),
+                            round(gris.size[1] * COTE_ANALYSE / max(gris.size))), Image.BILINEAR)
+    return np.asarray(gris).astype(float)
 
 
 def luminosite(img: Image.Image) -> float:
-    """Luminosité moyenne (canal L, 0-255) : même calcul dans l'API et dans la référence."""
+    """Luminosité moyenne (canal L, 0-255)."""
     return float(np.asarray(img.convert("L")).mean())
+
+
+def contraste(img: Image.Image) -> float:
+    """Écart-type de la luminance : une photo floue, voilée ou compressée perd du contraste."""
+    return float(_gris_reduit(img).std())
+
+
+def nettete(img: Image.Image) -> float:
+    """Variance du laplacien : chute fortement avec le flou, le bruit ou la compression JPEG."""
+    g = _gris_reduit(img)
+    lap = 4 * g[1:-1, 1:-1] - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]
+    return float(lap.var())
+
+
+def qualite(img: Image.Image) -> dict:
+    """Mesures d'image utilisées à la fois pour la référence et pour le journal de l'API."""
+    return {"luminosite": luminosite(img), "contraste": contraste(img), "nettete": nettete(img)}
 
 
 def ligne_reference(resultat: dict, img: Image.Image, classe_vraie: str | None = None) -> dict:
     yolo = resultat["detection"].get("yolo_confidence")
     return {
         "confiance": float(resultat["classification"]["confiance"]),
-        "luminosite": luminosite(img),
+        **qualite(img),
         "yolo_confidence": float(yolo) if yolo is not None else 0.0,
         "classe": resultat["classification"]["classe"],
         "classe_vraie": classe_vraie,

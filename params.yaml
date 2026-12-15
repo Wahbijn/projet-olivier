@@ -99,6 +99,6 @@ validation_croisee:       # validation croisée par groupes (src/models/cross_va
 monitoring:
   alpha_ks: 0.01            # seuil de p-value du test de Kolmogorov-Smirnov par variable
   seuil_derive: 0.30        # part de variables en dérive au-delà de laquelle l'alerte DriftDetecte se déclenche
-  fenetre_predictions: 500  # nombre de prédictions récentes comparées à la référence
+  fenetre_predictions: 100  # prédictions récentes comparées à la référence (assez court pour refléter le trafic actuel)
   journal_max_mo: 5         # taille maximale d'un fichier JSONL avant rotation
   journal_fichiers: 3       # fichiers gardés après rotation
