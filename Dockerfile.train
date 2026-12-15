@@ -1,0 +1,38 @@
+# Image d'entraînement reproductible : données et modèles récupérés depuis le remote DVC, puis dvc repro.
+#
+#   docker build -f Dockerfile.train -t olive-train .                      # CPU
+#   docker build -f Dockerfile.train --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126 -t olive-train-gpu .
+#   docker run --rm --gpus all \
+#     -v "$PWD/.dvc/config.local:/app/.dvc/config.local:ro" \
+#     --env-file .env olive-train-gpu
+#
+# Les identifiants du remote DVC (.dvc/config.local) et MLflow (.env) ne sont JAMAIS copiés dans l'image :
+# ils sont montés ou passés à l'exécution. L'entrée est : dvc pull && dvc repro.
+
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# libgl / libglib : requises par OpenCV (annotation automatique, YOLO)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# PyTorch : CPU par défaut ; passer TORCH_INDEX pour une version CUDA (voir l'en-tête)
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
+RUN pip install torch torchvision --index-url ${TORCH_INDEX}
+
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+# Le contexte est filtré par Dockerfile.train.dockerignore (il garde .git, requis par DVC)
+COPY . .
+
+RUN useradd --create-home trainer && chown -R trainer /app
+USER trainer
+
+ENTRYPOINT ["sh", "-c", "dvc pull && dvc repro"]
