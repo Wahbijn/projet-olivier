@@ -1,0 +1,67 @@
+name: CI
+
+# Tourne sur toutes les branches et sur chaque pull request : rien ne se fusionne sans CI verte.
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Installer ruff (même version que l'environnement de développement)
+        run: pip install ruff==0.17.7
+      - name: "Lint (configuration dans pyproject.toml)"
+        run: ruff check .
+
+  tests-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Installer les dépendances (PyTorch CPU)
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Vérifier la structure du pipeline DVC
+        run: dvc stage list
+      - name: Tests unitaires et d'intégration
+        # sans models/model_V1.pt ni données DVC, les tests qui en dépendent sont ignorés (skip)
+        run: pytest -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire l'image de l'API
+        run: docker build -f api/Dockerfile -t olive-api:ci .
+      - name: Construire l'image de l'interface
+        run: docker build -t olive-frontend:ci frontend
+      - name: Construire l'image d'entraînement
+        run: docker build -f Dockerfile.train -t olive-train:ci .

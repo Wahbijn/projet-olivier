@@ -1,0 +1,18 @@
+{
+  "n_images": 3286,
+  "taux_fallback": 0.0006,
+  "par_classe": {
+    "aculus": 0.0011,
+    "healthy": 0.0,
+    "peacock_spot": 0.0007
+  },
+  "par_source": {
+    "dataset": 0.0006
+  },
+  "par_split": {
+    "test": 0.0,
+    "train": 0.0004,
+    "val": 0.0015
+  },
+  "n_fallback": 2
+}

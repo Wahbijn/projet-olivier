@@ -1,0 +1,23 @@
+# Contexte de Dockerfile.train (BuildKit lit ce fichier à côté du Dockerfile).
+# Différence avec .dockerignore : .git reste inclus (DVC en a besoin) ; les secrets restent exclus.
+venv/
+.venv/
+__pycache__/
+*.pyc
+frontend/
+notebooks/
+runs/
+mlruns/
+mlartifacts/
+mlflow.db
+models/
+reports/
+data/processed/
+data/interim/
+data/raw/*
+!data/raw/*.dvc
+!data/raw/.gitignore
+.dvc/config.local
+.env
+.env.*
+env/*.env

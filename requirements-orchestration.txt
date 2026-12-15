@@ -1,0 +1,5 @@
+# Orchestration et suivi (flows Prefect, rapport de dérive Evidently), à installer dans le venv de développement
+# ou dans l'image orchestration. Les versions exactes sont celles de l'environnement de test (voir docs/monitoring.md).
+-r requirements-api.txt
+prefect>=3.0
+evidently>=0.4

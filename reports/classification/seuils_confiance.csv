@@ -1,0 +1,6 @@
+seuil,% test propre rejeté,exactitude propre (gardées),% test corrompu rejeté,exactitude corrompu (gardées)
+0.0,0.0,0.979,0.0,0.951
+0.6,1.84,0.984,2.965,0.965
+0.7,2.761,0.987,4.893,0.974
+0.8,4.294,0.994,6.953,0.981
+0.9,6.135,0.997,10.473,0.988
