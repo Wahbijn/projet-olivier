@@ -3,7 +3,7 @@
 
 # --- Données et calcul ---
 numpy>=1.26
-pandas>=2.1
+pandas>=2.2,<2.3        # Evidently 0.7 ne supporte pas pandas 3 (rapport de dérive)
 pillow>=10.0
 scikit-learn>=1.4
 scipy>=1.11
@@ -21,13 +21,15 @@ onnxruntime>=1.18
 ultralytics>=8.3        # détection YOLO (src/models/train_yolo.py)
 
 # --- Suivi des expériences et versionnement ---
-mlflow>=2.14
+mlflow==3.18.0          # registre de modèles (alias champion/challenger), version de test
 dvc>=3.50
 
 # --- API ---
 fastapi>=0.111
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
+prometheus-client>=0.20          # métriques (src/monitoring/metriques.py)
+prometheus-fastapi-instrumentator>=7.0   # endpoint /metrics de l'API
 
 # --- Tests ---
 pytest>=8.0
