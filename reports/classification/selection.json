@@ -1,0 +1,15 @@
+{
+  "choisi": "resnet50_baseline",
+  "metrique": "robustesse_f1",
+  "raison": "maximise robustesse_f1 (0.9138) parmi les modèles avec F1 propre >= 0.95 et CPU <= 150 ms",
+  "contraintes": {
+    "f1_min": 0.95,
+    "budget_cpu_ms": 150
+  },
+  "eligibles": [
+    "resnet50_baseline",
+    "efficientnet_b0_lr1e-4"
+  ],
+  "rejetes": {},
+  "donnees_md5": "b692ba3ea9bd"
+}

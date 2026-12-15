@@ -1,6 +1,6 @@
-seuil,% test Uğuz rejeté,exactitude test Uğuz (images gardées),% Zeytin rejeté,exactitude Zeytin binaire (gardées),% des erreurs Zeytin interceptées
-0.0,0.0,0.975,0.0,0.922,0.0
-0.6,2.105,0.987,5.975,0.949,37.838
-0.7,2.947,0.987,9.958,0.958,51.351
-0.8,4.842,0.989,15.514,0.971,68.919
-0.9,8.421,0.991,24.423,0.981,81.081
+seuil,% test propre rejeté,exactitude propre (gardées),% test corrompu rejeté,exactitude corrompu (gardées)
+0.0,0.0,0.963,0.0,0.916
+0.6,3.374,0.968,9.363,0.953
+0.7,7.055,0.98,14.257,0.968
+0.8,11.656,0.99,19.238,0.979
+0.9,15.644,0.996,27.169,0.988
