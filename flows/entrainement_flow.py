@@ -56,14 +56,14 @@ def reproduire(etapes: list[str], forcer: bool) -> int:
 @task(name="promouvoir-challengers")
 def promouvoir_challengers() -> dict:
     """Promeut les challengers s'ils battent le champion d'une marge (src/models/promote.py)."""
-    from src.models.promote import promouvoir
+    from src.models.promote import AucunChallenger, promouvoir
     from src.models.registre import NOM_CLASSIFIEUR, NOM_DETECTEUR
 
     resultats = {}
     for modele in (NOM_CLASSIFIEUR, NOM_DETECTEUR):
         try:
             resultats[modele] = promouvoir(modele)
-        except Exception as e:  # pas de challenger : rien à promouvoir
+        except AucunChallenger as e:  # seul cas attendu : pas de challenger, rien à promouvoir
             resultats[modele] = f"ignoré : {e}"
     return {k: str(v) for k, v in resultats.items()}
 

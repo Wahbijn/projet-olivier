@@ -30,6 +30,13 @@ from src.utils import RACINE, charger_params
 RAPPORT = RACINE / "reports" / "registre" / "decisions.json"
 
 
+class AucunChallenger(SystemExit):
+    """Le modèle n'a pas d'alias challenger : rien à promouvoir.
+
+    Sous-classe de SystemExit : le comportement en ligne de commande est inchangé, et les appelants
+    (ex. flows/entrainement_flow.py) peuvent l'attraper précisément sans masquer d'autres erreurs."""
+
+
 def decider(score_challenger: float | None, score_champion: float | None, marge: float) -> tuple[bool, str]:
     """Pure : décide la promotion et écrit la raison en clair."""
     if score_challenger is None:
@@ -57,7 +64,7 @@ def promouvoir(modele: str, marge: float | None = None, client: MlflowClient | N
     marge = charger_params()["selection"]["marge_promotion"] if marge is None else marge
     challenger = version_alias(client, modele, ALIAS_CHALLENGER)
     if challenger is None:
-        raise SystemExit(f"{modele} : aucun alias « {ALIAS_CHALLENGER} » : rien à promouvoir")
+        raise AucunChallenger(f"{modele} : aucun alias « {ALIAS_CHALLENGER} » : rien à promouvoir")
     champion = version_alias(client, modele, ALIAS_CHAMPION)
 
     s_challenger = score_version(client, challenger)
