@@ -1,182 +1,181 @@
-
 stages:
   detection_dataset:
     cmd: python -m src.data.make_detection_dataset
     deps:
-      - src/data/make_detection_dataset.py
-      - data/raw/uguz
+    - src/data/make_detection_dataset.py
+    - data/raw/uguz
     params:
-      - configs/config.yaml:
-          - detection.sources
-          - detection.correspondance_classes
-      - params.yaml:
-          - detection.decoupage
+    - configs/config.yaml:
+      - detection.sources
+      - detection.correspondance_classes
+    - params.yaml:
+      - detection.decoupage
     outs:
-      - data/interim/detection_manifest.csv
-      - reports/data_validation/label_conflicts.csv:
-          cache: false
+    - data/interim/detection_manifest.csv
+    - reports/data_validation/label_conflicts.csv:
+        cache: false
     metrics:
-      - reports/data_validation/detection_dataset.json:
-          cache: false
+    - reports/data_validation/detection_dataset.json:
+        cache: false
 
   annotation:
     cmd: python -m src.features.auto_annotate
     deps:
-      - src/features/auto_annotate.py
-      - data/interim/detection_manifest.csv
-      - data/raw/uguz
+    - src/features/auto_annotate.py
+    - data/interim/detection_manifest.csv
+    - data/raw/uguz
     params:
-      - configs/config.yaml:
-          - detection.classes
-      - params.yaml:
-          - detection.annotation
+    - configs/config.yaml:
+      - detection.classes
+    - params.yaml:
+      - detection.annotation
     outs:
-      - data/processed/yolo
-      - reports/annotation_review
+    - data/processed/yolo
+    - reports/annotation_review
     metrics:
-      - reports/annotation_summary.json:
-          cache: false
+    - reports/annotation_summary.json:
+        cache: false
 
   entrainement_yolo:
     cmd: python -m src.models.train_yolo
     deps:
-      - src/models/train_yolo.py
-      - data/processed/yolo
+    - src/models/train_yolo.py
+    - data/processed/yolo
     params:
-      - configs/config.yaml:
-          - detection.classes
-      - params.yaml:
-          - detection.yolo
+    - configs/config.yaml:
+      - detection.classes
+    - params.yaml:
+      - detection.yolo
     outs:
-      - models/yolo_best.pt
-      - reports/yolo:
-          cache: false
+    - models/yolo_best.pt
+    - reports/yolo:
+        cache: false
     metrics:
-      - reports/metrics_yolo.json:
-          cache: false
+    - reports/metrics_yolo.json:
+        cache: false
 
   recadrage:
     cmd: python -m src.features.recadrage
     deps:
-      - src/features/recadrage.py
-      - data/interim/detection_manifest.csv   # toutes les images, tous les splits
-      - models/yolo_best.pt                   # détecteur (sortie de entrainement_yolo)
-      - data/raw/uguz
+    - src/features/recadrage.py
+    - data/interim/detection_manifest.csv     # toutes les images, tous les splits
+    - models/yolo_best.pt                     # détecteur (sortie de entrainement_yolo)
+    - data/raw/uguz
     params:
-      - configs/config.yaml:
-          - detecteur.pytorch
-          - donnees.crops
-      - params.yaml:
-          - recadrage
-          - detection.yolo.imgsz
-          - debug.max_images
+    - configs/config.yaml:
+      - detecteur.pytorch
+      - donnees.crops
+    - params.yaml:
+      - recadrage
+      - detection.yolo.imgsz
+      - debug.max_images
     outs:
-      - data/processed/crops                  # <idx>.png + manifest.csv (ordre = manifest)
+    - data/processed/crops                    # <idx>.png + manifest.csv (ordre = manifest)
     metrics:
-      - reports/recadrage_summary.json:
-          cache: false
+    - reports/recadrage_summary.json:
+        cache: false
 
   preparation:
     cmd: python -m src.features.feature_extraction
     deps:
-      - src/features/feature_extraction.py
-      - data/processed/crops
+    - src/features/feature_extraction.py
+    - data/processed/crops
     params:
-      - configs/config.yaml:
-          - pretraitement.taille_image
+    - configs/config.yaml:
+      - pretraitement.taille_image
     outs:
-      - data/processed/images_224.npy
+    - data/processed/images_224.npy
 
   entrainement:
     foreach:
-      - resnet50_baseline
-      - efficientnet_b0_lr1e-4
+    - resnet50_baseline
+    - efficientnet_b0_lr1e-4
     do:
       cmd: python -m src.models.train --modele ${item}
       deps:
-        - src/models/train.py
-        - src/models/architectures.py
-        - src/features/feature_extraction.py
-        - data/processed/images_224.npy
-        - data/processed/crops
+      - src/models/train.py
+      - src/models/architectures.py
+      - src/features/feature_extraction.py
+      - data/processed/images_224.npy
+      - data/processed/crops
       params:
-        - params.yaml:
-            - modeles.${item}
-            - entrainement
-            - augmentation
-            - decoupage.seed
+      - params.yaml:
+        - modeles.${item}
+        - entrainement
+        - augmentation
+        - decoupage.seed
       outs:
-        - models/${item}.pt
-        - reports/classification/historique_${item}.csv:
-            cache: false
+      - models/${item}.pt
+      - reports/classification/historique_${item}.csv:
+          cache: false
 
   evaluation:
     cmd: python -m src.models.evaluate
     deps:
-      - src/models/evaluate.py
-      - src/evaluation/corruptions.py
-      - src/evaluation/selection.py
-      - src/features/feature_extraction.py
-      - data/processed/images_224.npy
-      - data/processed/crops
-      - models/resnet50_baseline.pt
-      - models/efficientnet_b0_lr1e-4.pt
+    - src/models/evaluate.py
+    - src/evaluation/corruptions.py
+    - src/evaluation/selection.py
+    - src/features/feature_extraction.py
+    - data/processed/images_224.npy
+    - data/processed/crops
+    - models/resnet50_baseline.pt
+    - models/efficientnet_b0_lr1e-4.pt
     params:
-      - configs/config.yaml:
-          - modele_deploye.seuil_confiance
-      - params.yaml:
-          - robustesse
-          - selection
+    - configs/config.yaml:
+      - modele_deploye.seuil_confiance
+    - params.yaml:
+      - robustesse
+      - selection
     outs:
-      - models/model_V1.pt
-      - models/model_V1.onnx
-      - reports/classification/comparaison_modeles.csv:
-          cache: false
-      - reports/classification/robustesse.csv:
-          cache: false
-      - reports/classification/seuils_confiance.csv:
-          cache: false
-      - reports/classification/selection.json:
-          cache: false
+    - models/model_V1.pt
+    - models/model_V1.onnx
+    - reports/classification/comparaison_modeles.csv:
+        cache: false
+    - reports/classification/robustesse.csv:
+        cache: false
+    - reports/classification/seuils_confiance.csv:
+        cache: false
+    - reports/classification/selection.json:
+        cache: false
     metrics:
-      - reports/classification/metriques.json:
-          cache: false
+    - reports/classification/metriques.json:
+        cache: false
     plots:
-      - reports/classification/matrices_confusion_test.png:
-          cache: false
-      - reports/classification/robustesse.png:
-          cache: false
-      - reports/classification/drift_ks.png:
-          cache: false
+    - reports/classification/matrices_confusion_test.png:
+        cache: false
+    - reports/classification/robustesse.png:
+        cache: false
+    - reports/classification/drift_ks.png:
+        cache: false
 
 
   validation_croisee:
     cmd: python -m src.models.cross_validation
     deps:
-      - src/models/cross_validation.py
-      - src/models/train.py
-      - src/models/architectures.py
-      - data/processed/images_224.npy
-      - data/processed/crops
+    - data/processed/crops
+    - data/processed/images_224.npy
+    - src/models/architectures.py
+    - src/models/cross_validation.py
+    - src/models/train.py
     params:
-      - params.yaml:
-          - validation_croisee
-          - modeles.resnet50_baseline
-          - entrainement
-          - augmentation
+    - augmentation
+    - entrainement
+    - modeles.resnet50_baseline
+    - validation_croisee
     metrics:
-      - reports/classification/cv.json:
-          cache: false
+    - reports/classification/cv.json:
+        cache: false
 
+    frozen: true
   reference_monitoring:
     cmd: python -m src.monitoring.reference
     deps:
-      - src/monitoring/reference.py
-      - src/monitoring/drift.py
-      - src/models/predict.py
-      - data/interim/detection_manifest.csv
+    - src/monitoring/reference.py
+    - src/monitoring/drift.py
+    - src/models/predict.py
+    - data/interim/detection_manifest.csv
     params:
-      - params.yaml:
-          - monitoring
+    - params.yaml:
+      - monitoring
     outs:
-      - reports/monitoring/reference.csv
+    - reports/monitoring/reference.csv
