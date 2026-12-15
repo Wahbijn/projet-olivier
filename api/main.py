@@ -10,10 +10,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 
-from api.rag_routes import charger_rag, router as rag_router      # RAG (1/3)
+from api.admin_routes import router as admin_router                # prompts versionnés, documents, triggers
+from api.rag_routes import arreter_rag, charger_rag, router as rag_router      # RAG (1/3)
 from src.models.predict import Predicteur
 
 TAILLE_MAX_OCTETS = 10 * 1024 * 1024        # 10 Mo
@@ -29,6 +31,7 @@ async def cycle_de_vie(app: FastAPI):
         etat["erreur"] = f"Modèle introuvable : {e.filename}"
     charger_rag()           # RAG (2/3) : assistant optionnel, n'empêche jamais l'API de démarrer
     yield
+    arreter_rag()           # termine les triggers en cours et la surveillance des dossiers
 
 
 app = FastAPI(
@@ -41,6 +44,7 @@ app = FastAPI(
 # Autorise l'interface web (React) à appeler l'API
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(rag_router)                                    # RAG (3/3)
+app.include_router(admin_router)
 
 
 # ---------- Schémas Pydantic (format des réponses) ----------
@@ -64,6 +68,12 @@ class Prediction(BaseModel):
 
 
 # ---------- Routes ----------
+@app.get("/", include_in_schema=False)
+def accueil():
+    """L'adresse racine n'a pas de page : on renvoie vers la documentation interactive."""
+    return RedirectResponse("/docs")
+
+
 @app.get("/health", response_model=Sante)
 def health():
     p = etat["predicteur"]

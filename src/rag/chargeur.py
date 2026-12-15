@@ -85,6 +85,36 @@ def lire_metadonnees(chemin_sources: Path) -> dict[str, dict]:
     return {s["id"]: s for s in contenu.get("sources", [])}
 
 
+def chemin_meta_locale(chemin: Path) -> Path:
+    """Métadonnées d'un document déposé via l'API : <id>.meta.yaml à côté du fichier."""
+    return chemin.with_name(f"{chemin.stem}.meta.yaml")
+
+
+def charger_document(chemin: Path, meta: dict[str, dict] | None = None) -> Document | None:
+    """Lit un document. Renvoie None (avec un message) s'il est illisible, vide ou trop court."""
+    try:
+        texte = lire_fichier(chemin)
+    except Exception as e:                      # PDF corrompu, encodage, etc.
+        print(f"  ! {chemin.name} ignoré : {e}")
+        return None
+    texte = nettoyer_document(texte)
+    if len(texte) < 200:
+        print(f"  ! {chemin.name} ignoré : texte vide ou trop court (PDF scanné ?)")
+        return None
+    info = dict((meta or {}).get(chemin.stem, {}))
+    locale = chemin_meta_locale(chemin)
+    if locale.exists():
+        with open(locale, encoding="utf-8") as f:
+            info.update(yaml.safe_load(f) or {})
+    return Document(
+        id=chemin.stem,
+        titre=info.get("titre") or chemin.stem,
+        url=info.get("url"),
+        langue=info.get("langue"),
+        texte=texte,
+    )
+
+
 def charger_documents(dossier: Path, chemin_sources: Path | None = None) -> list[Document]:
     """Lit tous les documents du dossier. Les fichiers vides ou illisibles sont ignorés (avec un message)."""
     meta = lire_metadonnees(chemin_sources) if chemin_sources else {}
@@ -92,21 +122,6 @@ def charger_documents(dossier: Path, chemin_sources: Path | None = None) -> list
     for chemin in sorted(dossier.glob("*")):
         if chemin.suffix.lower() not in EXTENSIONS:
             continue
-        try:
-            texte = lire_fichier(chemin)
-        except Exception as e:                      # PDF corrompu, encodage, etc.
-            print(f"  ! {chemin.name} ignoré : {e}")
-            continue
-        texte = nettoyer_document(texte)
-        if len(texte) < 200:
-            print(f"  ! {chemin.name} ignoré : texte vide ou trop court (PDF scanné ?)")
-            continue
-        info = meta.get(chemin.stem, {})
-        documents.append(Document(
-            id=chemin.stem,
-            titre=info.get("titre", chemin.stem),
-            url=info.get("url"),
-            langue=info.get("langue"),
-            texte=texte,
-        ))
+        if (doc := charger_document(chemin, meta)) is not None:
+            documents.append(doc)
     return documents

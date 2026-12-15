@@ -59,6 +59,28 @@ class Index:
         passages = [Passage(**p) for p in contenu["passages"]]
         return cls(np.load(chemin_v), passages, contenu["embedder"])
 
+    # ---------- mise à jour incrémentale (renvoie un NOUVEL index : les lectures en cours restent valides) ----------
+    def documents(self) -> set[str]:
+        return {p.document_id for p in self.passages}
+
+    def sans_document(self, document_id: str) -> "Index":
+        garder = [i for i, p in enumerate(self.passages) if p.document_id != document_id]
+        vecteurs = self.vecteurs[garder] if len(self) else self.vecteurs
+        return Index(vecteurs, [self.passages[i] for i in garder], self.embedder_nom)
+
+    def avec_passages(self, passages: list[Passage], embedder) -> "Index":
+        """Remplace les passages des documents concernés par les nouveaux."""
+        if embedder.nom != self.embedder_nom:
+            raise ValueError(f"Embedder différent de celui de l'index ({embedder.nom} ≠ {self.embedder_nom}).")
+        base = self
+        for doc_id in {p.document_id for p in passages}:
+            base = base.sans_document(doc_id)
+        if not passages:
+            return base
+        nouveaux = embedder.encoder_passages([p.texte for p in passages]).astype(np.float32)
+        vecteurs = np.vstack([base.vecteurs.reshape(len(base), -1), nouveaux]) if len(base) else nouveaux
+        return Index(vecteurs, base.passages + list(passages), self.embedder_nom)
+
     @classmethod
     def construire(cls, passages: list[Passage], embedder) -> "Index":
         vecteurs = embedder.encoder_passages([p.texte for p in passages])

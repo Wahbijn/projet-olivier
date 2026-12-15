@@ -48,4 +48,15 @@ export interface RagReponse {
   reponse: string
   sources: RagSource[]
   refuse: boolean
+  /** Version du prompt système utilisée (registre versionné côté API) */
+  prompt_version?: number | null
+  /** Modèle réellement utilisé (peut être un modèle de secours Groq) */
+  modele?: string | null
+  duree_ms?: number | null
+}
+
+/** Un message déjà échangé, renvoyé à l'API pour la conversation multi-tour. */
+export interface RagTour {
+  role: 'user' | 'assistant'
+  contenu: string
 }

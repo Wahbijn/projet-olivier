@@ -230,3 +230,73 @@ def test_groq_lit_la_reponse(monkeypatch):
     llm = creer_llm({"fournisseur": "groq", "groq": {"modele": "m"}})
     assert llm.generer("s", "u") == "Bonjour [1]"
     assert vu["url"].endswith("/chat/completions") and vu["auth"] == "Bearer gsk_test"
+
+
+def _reponse_groq(url, contenu="Réponse [1]", modele="m", code=200, entetes=None):
+    import httpx
+    corps = ({"choices": [{"message": {"content": contenu}}], "model": modele,
+              "usage": {"prompt_tokens": 120, "completion_tokens": 30}} if code == 200 else {"error": "x"})
+    return httpx.Response(code, json=corps, headers=entetes or {}, request=httpx.Request("POST", url))
+
+
+def test_groq_reessaie_apres_429_puis_bascule_sur_le_modele_de_secours(monkeypatch):
+    import httpx
+    from src.rag.llm import creer_llm
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    appels = []
+
+    def faux_post(url, json, timeout, headers):
+        appels.append(json["model"])
+        if json["model"] == "principal":
+            return _reponse_groq(url, code=429, entetes={"retry-after": "0"})
+        return _reponse_groq(url, modele=json["model"])
+
+    monkeypatch.setattr(httpx, "post", faux_post)
+    llm = creer_llm({"fournisseur": "groq", "groq": {"modele": "principal", "modeles_secours": ["secours"],
+                                                     "tentatives_max": 2}})
+    g = llm.generer_detaille("s", "u")
+    assert appels == ["principal", "principal", "secours"]
+    assert g.modele == "secours" and g.extra["secours"] is True and g.tentatives == 3
+    assert (g.jetons_entree, g.jetons_sortie) == (120, 30)
+
+
+def test_groq_cle_invalide_sans_nouvelle_tentative(monkeypatch):
+    import httpx
+    from src.rag.llm import ErreurLLM, creer_llm
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_mauvaise")
+    appels = []
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: appels.append(1) or _reponse_groq(url, code=401))
+    llm = creer_llm({"fournisseur": "groq", "groq": {"modele": "m", "modeles_secours": ["s"]}})
+    with pytest.raises(ErreurLLM, match="401"):
+        llm.generer("s", "u")
+    assert len(appels) == 1
+
+
+def test_groq_envoie_l_historique_et_limite_le_raisonnement(monkeypatch):
+    import httpx
+    from src.rag.llm import Message, creer_llm
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
+    vu = {}
+    monkeypatch.setattr(httpx, "post", lambda url, json, timeout, headers: vu.update(json) or _reponse_groq(url))
+    llm = creer_llm({"fournisseur": "groq", "groq": {"modele": "openai/gpt-oss-120b", "reasoning_effort": "low"}})
+    llm.generer_detaille("SYS", "Q2", historique=[Message("user", "Q1"), Message("assistant", "R1")])
+    assert [m["role"] for m in vu["messages"]] == ["system", "user", "assistant", "user"]
+    assert vu["messages"][-1]["content"] == "Q2" and vu["reasoning_effort"] == "low"
+
+
+def test_pipeline_limite_l_historique_et_remonte_les_metadonnees(assistant):
+    from src.rag.llm import Generation, Message
+    vu = {}
+
+    class LLMDetaille(LLM):
+        def generer_detaille(self, systeme, utilisateur, historique=None):
+            vu["historique"] = historique
+            return Generation("Réponse [1]", "llama-test", "groq", 100, 20, 42)
+
+    assistant._llm, assistant.tours_max = LLMDetaille(), 2
+    hist = [Message("user", f"q{i}") for i in range(5)]
+    rep = assistant.repondre("Comment reconnaître les taches circulaires de l'œil de paon sur les feuilles ?",
+                             historique=hist)
+    assert [m.contenu for m in vu["historique"]] == ["q3", "q4"]
+    assert (rep.modele, rep.fournisseur, rep.jetons_sortie, rep.duree_ms) == ("llama-test", "groq", 20, 42)

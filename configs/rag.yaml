@@ -34,7 +34,20 @@ rag:
       # la clé se lit dans la variable d'environnement ANTHROPIC_API_KEY
     groq:
       modele: openai/gpt-oss-120b      # autres : llama-3.1-8b-instant, openai/gpt-oss-20b (console.groq.com/docs/models)
+      modeles_secours:                 # essayés dans l'ordre si le modèle principal est indisponible
+        - llama-3.3-70b-versatile
+        - llama-3.1-8b-instant
       max_tokens: 700
+      tentatives_max: 3                # nouvelles tentatives sur 429 / 5xx / coupure réseau
+      reasoning_effort: low            # modèles gpt-oss uniquement : limite le raisonnement caché
+      # url: https://api.groq.com/openai/v1
       # la clé se lit dans la variable d'environnement GROQ_API_KEY
     temperature: 0.2
     delai_secondes: 30
+
+  conversation:
+    tours_max: 6                      # nombre maximal de messages d'historique envoyés au LLM
+
+  prompts:
+    dossier: prompts                  # registre des prompts versionnés (suivi par Git)
+    systeme: systeme_rag              # nom du prompt système utilisé par l'assistant

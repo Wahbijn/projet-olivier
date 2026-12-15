@@ -4,7 +4,9 @@ from dataclasses import dataclass, field
 from .config import charger_config_rag, chemin_projet
 from .embeddings import Embedder, creer_embedder
 from .index import Index, Resultat
-from .llm import LLM, creer_llm
+from .llm import LLM, Message, creer_llm
+
+NOM_PROMPT_SYSTEME = "systeme_rag"
 
 # Mots-clés ajoutés à la requête de recherche selon le diagnostic de la photo.
 # Les documents sont en FR / EN / IT : on met les deux noms (français + latin / anglais).
@@ -30,6 +32,8 @@ MESSAGE_REFUS = {
            "أعد صياغة سؤالك، أو استشر مهندسًا زراعيًا أو المصلحة الفلاحية المحلية."),
 }
 
+# Version initiale (v1) du prompt système. Les versions suivantes vivent dans le registre versionné
+# (dossier prompts/systeme_rag) ; ce texte ne sert qu'à l'initialiser et de secours sans registre.
 PROMPT_SYSTEME = """Tu es l'assistant agronomique de l'application Zitouna, destinée aux oléiculteurs. \
 Tu réponds à des questions sur les maladies et ravageurs du feuillage de l'olivier.
 
@@ -65,6 +69,14 @@ class Reponse:
     texte: str
     sources: list[Source] = field(default_factory=list)
     refuse: bool = False       # True : aucun passage pertinent, le LLM n'a pas été appelé
+    prompt_nom: str | None = None
+    prompt_version: int | None = None   # version du prompt système utilisée (traçabilité)
+    modele: str | None = None
+    fournisseur: str | None = None
+    jetons_entree: int | None = None
+    jetons_sortie: int | None = None
+    duree_ms: int | None = None
+    pertinence: float | None = None
 
 
 def _neutraliser(texte: str) -> str:
@@ -73,9 +85,13 @@ def _neutraliser(texte: str) -> str:
 
 
 class AssistantRAG:
-    def __init__(self, index: Index, embedder: Embedder, config: dict, llm: LLM | None = None):
+    def __init__(self, index: Index, embedder: Embedder, config: dict, llm: LLM | None = None,
+                 registre=None):
         self.index, self.embedder, self.config = index, embedder, config
         self._llm = llm
+        self.registre = registre                    # RegistrePrompts ou None (prompt figé PROMPT_SYSTEME)
+        self.nom_prompt = config.get("prompts", {}).get("systeme", NOM_PROMPT_SYSTEME)
+        self.tours_max = int(config.get("conversation", {}).get("tours_max", 6))
         fournisseur = config["embeddings"]["fournisseur"]
         self.score_min = float(config["recherche"]["score_min"][fournisseur])
         self.top_k = int(config["recherche"].get("top_k", 5))
@@ -86,6 +102,16 @@ class AssistantRAG:
         if self._llm is None:                       # créé au premier usage : l'API démarre même sans clé
             self._llm = creer_llm(self.config["llm"])
         return self._llm
+
+    # ---------- prompt système versionné ----------
+    def prompt_systeme(self, langue: str, version: int | None = None) -> tuple[str, int | None]:
+        """(texte rendu, numéro de version). Sans registre : prompt figé, version None."""
+        if self.registre is None:
+            if version is not None:
+                raise ValueError("Aucun registre de prompts : impossible de choisir une version.")
+            return PROMPT_SYSTEME.format(langue=LANGUES[langue]), None
+        v = self.registre.obtenir(self.nom_prompt, version)
+        return v.rendre(langue=LANGUES[langue]), v.version
 
     # ---------- étape 1 : recherche ----------
     def pertinence(self, question: str) -> float:
@@ -127,22 +153,35 @@ class AssistantRAG:
 
     # ---------- chaîne complète ----------
     def repondre(self, question: str, classe: str | None = None,
-                 confiance: float | None = None, langue: str = "fr") -> Reponse:
+                 confiance: float | None = None, langue: str = "fr",
+                 historique: list[Message] | None = None, version_prompt: int | None = None) -> Reponse:
+        """`version_prompt` : force une version précise du prompt (évaluation, comparaison A/B)."""
         langue = langue if langue in LANGUES else "fr"
         resultats = self.rechercher(question, classe)
         if not resultats:
-            return Reponse(MESSAGE_REFUS[langue], [], refuse=True)
+            # Le LLM n'est pas appelé, mais on rattache le refus à la version active (taux de refus par version).
+            version = None
+            if self.registre is not None:
+                version = version_prompt if version_prompt is not None else \
+                    self.registre.info(self.nom_prompt).version_active
+            return Reponse(MESSAGE_REFUS[langue], [], refuse=True, prompt_nom=self.nom_prompt if self.registre else None,
+                           prompt_version=version, pertinence=round(self.pertinence(question), 3))
 
-        systeme = PROMPT_SYSTEME.format(langue=LANGUES[langue])
-        texte = self.llm.generer(systeme, self.construire_prompt(question, resultats, classe, confiance))
+        systeme, version = self.prompt_systeme(langue, version_prompt)
+        historique = (historique or [])[-self.tours_max:] if self.tours_max > 0 else []
+        gen = self.llm.generer_detaille(systeme, self.construire_prompt(question, resultats, classe, confiance),
+                                        historique=historique or None)
         sources = [Source(i, r.passage.titre, r.passage.url,
                           (r.passage.texte[:280] + "…") if len(r.passage.texte) > 280 else r.passage.texte,
                           round(r.score, 3))
                    for i, r in enumerate(resultats, 1)]
-        return Reponse(texte, sources)
+        return Reponse(gen.texte, sources, prompt_nom=self.nom_prompt if self.registre else None,
+                       prompt_version=version, modele=gen.modele, fournisseur=gen.fournisseur,
+                       jetons_entree=gen.jetons_entree, jetons_sortie=gen.jetons_sortie, duree_ms=gen.duree_ms,
+                       pertinence=round(resultats[0].score, 3))
 
 
-def charger_assistant(config: dict | None = None, llm: LLM | None = None) -> AssistantRAG:
+def charger_assistant(config: dict | None = None, llm: LLM | None = None, registre=None) -> AssistantRAG:
     """Charge l'index construit et l'embedder. Lève FileNotFoundError si l'index n'existe pas."""
     config = config or charger_config_rag()
     index = Index.charger(chemin_projet(config["index_dir"]))        # FileNotFoundError si absent
@@ -150,4 +189,4 @@ def charger_assistant(config: dict | None = None, llm: LLM | None = None) -> Ass
     if index.embedder_nom != embedder.nom:
         raise ValueError(f"L'index a été construit avec « {index.embedder_nom} » mais la configuration demande "
                          f"« {embedder.nom} » : relancer python -m src.rag.construire_index")
-    return AssistantRAG(index, embedder, config, llm)
+    return AssistantRAG(index, embedder, config, llm, registre)

@@ -1,0 +1,8 @@
+nom: systeme_rag
+description: Prompt système de l'assistant agronomique RAG (Zitouna).
+variables_requises:
+- langue
+version_active: 1
+historique_activations:
+- version: 1
+  le: '2026-12-14T22:56:53+00:00'

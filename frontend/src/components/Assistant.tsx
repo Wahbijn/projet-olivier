@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, poserQuestion, ragPret } from '../api'
 import { QUESTIONS } from '../data/questions'
 import { useI18n, type Cle } from '../i18n'
-import type { Analyse, RagSource } from '../types'
+import type { Analyse, RagSource, RagTour } from '../types'
 import css from './Assistant.module.css'
 
 interface Message {
@@ -12,9 +12,31 @@ interface Message {
   texte: string
   sources?: RagSource[]
   refuse?: boolean
+  promptVersion?: number | null
+  modele?: string | null
+  dureeMs?: number | null
 }
 
 const LONGUEUR_MAX = 500 // identique à la validation de l'API
+const TOURS_MAX = 6 // derniers messages renvoyés (l'API en garde au plus `conversation.tours_max`)
+const CONTENU_MAX = 2000 // longueur maximale d'un message d'historique acceptée par l'API
+
+/**
+ * Historique envoyé à l'API pour les questions de suivi (« et en hiver ? »).
+ * Les refus (message type, LLM non appelé) sont retirés avec la question qui les a provoqués :
+ * ils n'apportent aucun contexte et ne feraient qu'embrouiller le modèle.
+ */
+function construireHistorique(messages: Message[]): RagTour[] {
+  const tours: RagTour[] = []
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    const suivant = messages[i + 1]
+    if (m.role === 'bot' && m.refuse) continue
+    if (m.role === 'user' && (!suivant || (suivant.role === 'bot' && suivant.refuse))) continue
+    tours.push({ role: m.role === 'user' ? 'user' : 'assistant', contenu: m.texte.slice(0, CONTENU_MAX) })
+  }
+  return tours.slice(-TOURS_MAX)
+}
 
 /** Les liens ne sont ouverts que s'ils sont en http(s) (jamais javascript:, data:...). */
 const lienSur = (url: string | null) => (url && /^https?:\/\//i.test(url) ? url : null)
@@ -48,19 +70,50 @@ export default function Assistant({ analyse }: { analyse: Analyse }) {
     if (!question || enCours) return
     setSaisie('')
     setErreurCle(null)
+    const historique = construireHistorique(messages) // avant d'ajouter la nouvelle question
     setMessages((m) => [...m, { id: ++compteur.current, role: 'user', texte: question }])
     setEnCours(true)
     try {
-      const rep = await poserQuestion(question, classe, confiance, lang)
+      const rep = await poserQuestion(question, classe, confiance, lang, historique)
       setMessages((m) => [
         ...m,
-        { id: ++compteur.current, role: 'bot', texte: rep.reponse, sources: rep.sources, refuse: rep.refuse },
+        {
+          id: ++compteur.current,
+          role: 'bot',
+          texte: rep.reponse,
+          sources: rep.sources,
+          refuse: rep.refuse,
+          promptVersion: rep.prompt_version,
+          modele: rep.modele,
+          dureeMs: rep.duree_ms,
+        },
       ])
     } catch (e) {
-      setErreurCle(e instanceof ApiError && e.type === 'injoignable' ? 'ragErrDown' : 'ragErrGeneric')
+      const type = e instanceof ApiError ? e.type : 'inconnue'
+      setErreurCle(type === 'injoignable' ? 'ragErrDown' : type === 'llm' ? 'ragErrLlm' : 'ragErrGeneric')
+      // La question sans réponse est retirée : elle ne doit pas partir dans l'historique suivant
+      setMessages((m) => (m[m.length - 1]?.role === 'user' ? m.slice(0, -1) : m))
+      setSaisie(question)
     } finally {
       setEnCours(false)
     }
+  }
+
+  const recommencer = () => {
+    setMessages([])
+    setErreurCle(null)
+  }
+
+  /** « llama-3.3-70b-versatile · prompt v2 · 1,4 s » (seulement ce que l'API a renvoyé). */
+  const details = (m: Message) => {
+    const morceaux: string[] = []
+    if (m.modele) morceaux.push(m.modele)
+    if (m.promptVersion != null) morceaux.push(t('ragMetaPrompt', { v: m.promptVersion }))
+    if (m.dureeMs != null) {
+      const s = (m.dureeMs / 1000).toLocaleString(lang === 'ar' ? 'ar' : 'fr', { maximumFractionDigits: 1 })
+      morceaux.push(t('ragMetaDuree', { s }))
+    }
+    return morceaux.join(' · ')
   }
 
   const soumettre = (e: FormEvent) => {
@@ -98,6 +151,9 @@ export default function Assistant({ analyse }: { analyse: Analyse }) {
             <div key={m.id} className={`${css.message} ${m.role === 'user' ? css.utilisateur : css.bot}`}>
               <span className={css.auteur}>{m.role === 'user' ? t('ragYou') : t('ragBot')}</span>
               <p dir="auto" className={css.texte}>{m.texte}</p>
+              {m.role === 'bot' && !m.refuse && details(m) && (
+                <small className={css.meta} title={t('ragMetaLabel')} dir="ltr">{details(m)}</small>
+              )}
               {m.sources && m.sources.length > 0 && !m.refuse && (
                 <details className={css.sources}>
                   <summary>{t('ragSources', { n: m.sources.length })}</summary>
@@ -124,6 +180,12 @@ export default function Assistant({ analyse }: { analyse: Analyse }) {
       )}
 
       {erreurCle && <p className={css.erreur} role="alert">{t(erreurCle)}</p>}
+
+      {messages.length > 0 && !enCours && (
+        <button type="button" className={css.recommencer} onClick={recommencer}>
+          {t('ragNewChat')}
+        </button>
+      )}
 
       <form className={css.formulaire} onSubmit={soumettre}>
         <label htmlFor="question-rag" className={css.etiquette}>{t('ragLabel')}</label>

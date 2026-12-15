@@ -1,11 +1,11 @@
 /** Appels à l'API FastAPI. */
-import type { Classe, Prediction, RagReponse, Sante } from './types'   // RAG : Classe, RagReponse ajoutés
+import type { Classe, Prediction, RagReponse, RagTour, Sante } from './types'   // RAG : Classe, RagReponse, RagTour ajoutés
 import type { Lang } from './i18n'                                       // RAG
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
 
 /** Type d'erreur → permet d'afficher un message humain traduit. */
-export type ErreurType = 'invalide' | 'trop_lourde' | 'indisponible' | 'injoignable' | 'inconnue'
+export type ErreurType = 'invalide' | 'trop_lourde' | 'indisponible' | 'injoignable' | 'llm' | 'inconnue'
 
 export class ApiError extends Error {
   constructor(public type: ErreurType, public detail?: string) {
@@ -69,13 +69,15 @@ export async function poserQuestion(
   classe: Classe | null,
   confiance: number | null,
   langue: Lang,
+  historique: RagTour[] = [],
 ): Promise<RagReponse> {
   const rep = await appeler(`${API_URL}/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, classe, confiance, langue }),
+    body: JSON.stringify({ question, classe, confiance, langue, historique }),
   })
   if (rep.ok) return rep.json()
   if (rep.status === 503) throw new ApiError('indisponible')
+  if (rep.status === 502) throw new ApiError('llm') // Groq injoignable, quota dépassé...
   throw new ApiError('inconnue')
 }

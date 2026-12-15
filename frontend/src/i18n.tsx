@@ -93,6 +93,11 @@ const fr = {
   ragUnavailable: "L'assistant n'est pas disponible pour le moment.",
   ragErrDown: 'Impossible de joindre le serveur. Réessayez dans un instant.',
   ragErrGeneric: "L'assistant n'a pas pu répondre. Réessayez dans un instant.",
+  ragErrLlm: 'Le modèle de langage est momentanément indisponible. Réessayez dans un instant.',
+  ragNewChat: 'Nouvelle conversation',
+  ragMetaPrompt: 'prompt v{v}',
+  ragMetaDuree: '{s} s',
+  ragMetaLabel: 'Détails techniques de la réponse',
 }
 
 export type Cle = keyof typeof fr
@@ -186,6 +191,11 @@ const ar: Record<Cle, string> = {
   ragUnavailable: 'المساعد غير متاح حاليًا.',
   ragErrDown: 'تعذّر الاتصال بالخادم. أعد المحاولة بعد قليل.',
   ragErrGeneric: 'تعذّر على المساعد الإجابة. أعد المحاولة بعد قليل.',
+  ragErrLlm: 'النموذج اللغوي غير متاح مؤقتًا. أعد المحاولة بعد قليل.',
+  ragNewChat: 'محادثة جديدة',
+  ragMetaPrompt: 'الموجّه v{v}',
+  ragMetaDuree: '{s} ث',
+  ragMetaLabel: 'تفاصيل تقنية حول الإجابة',
 }
 
 const dicos: Record<Lang, Record<Cle, string>> = { fr, ar }

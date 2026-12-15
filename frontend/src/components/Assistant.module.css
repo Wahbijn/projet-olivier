@@ -101,6 +101,37 @@
   overflow-wrap: anywhere;
 }
 
+.meta {
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  align-self: flex-start;
+  unicode-bidi: isolate;
+}
+
+.recommencer {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 0.25rem 0.8rem;
+  border: 1px solid var(--sand-300);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--olive-700);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.recommencer:hover {
+  background: var(--sand-100);
+}
+
+.recommencer:focus-visible {
+  outline: 3px solid var(--ochre);
+  outline-offset: 1px;
+}
+
 .attente {
   margin: 0;
   align-self: flex-start;

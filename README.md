@@ -107,6 +107,60 @@ de données en entrée, puis lancer *Run All*.
 
 ---
 
+## 💬 Assistant agronomique : Groq, prompts versionnés et triggers
+
+### LLM : Groq
+
+Le fournisseur se choisit dans `configs/rag.yaml` (`llm.fournisseur: groq`). La clé se lit dans la variable
+d'environnement `GROQ_API_KEY` (https://console.groq.com) :
+
+```bash
+set GROQ_API_KEY=gsk_...          # Windows   (export GROQ_API_KEY=... sous Linux / macOS)
+uvicorn api.main:app --reload
+```
+
+- **Nouvelles tentatives** automatiques sur 429 / 5xx / coupure réseau (attente exponentielle, en-tête `retry-after` respecté).
+- **Modèles de secours** (`modeles_secours`) essayés dans l'ordre si le modèle principal est indisponible.
+- **Conversation multi-tour** : `POST /ask` accepte `historique` (`[{"role": "user"|"assistant", "contenu": "..."}]`),
+  limité aux `conversation.tours_max` derniers messages.
+- Chaque réponse indique le `modele` réellement utilisé, la `duree_ms` et la `prompt_version`.
+
+### Versionnement des prompts
+
+Le prompt système vit dans `prompts/systeme_rag/` (suivi par Git) : `meta.yaml` (version active) et un fichier
+**immuable** par version (`v1.yaml`, `v2.yaml`… avec auteur, message, date, empreinte, version parente, évaluation).
+Une version doit contenir `{langue}` et aucune variable inconnue ; un contenu identique à une version existante est refusé.
+
+| Action | API | CLI |
+| :--- | :--- | :--- |
+| Lister / historique | `GET /prompts`, `GET /prompts/{nom}/versions` | `python -m src.prompts.cli historique systeme_rag` |
+| Créer une version | `POST /prompts/{nom}/versions` | `python -m src.prompts.cli creer systeme_rag --fichier p.txt --auteur moi -m "..."` |
+| Mettre en production / rollback | `POST /prompts/{nom}/activer/{v}` | `python -m src.prompts.cli activer systeme_rag 1` |
+| Comparer | `GET /prompts/{nom}/diff?a=1&b=2` | `python -m src.prompts.cli diff systeme_rag 1 2` |
+| Métriques de production par version | `GET /prompts/{nom}/metriques` | – |
+
+L'activation est **immédiate, sans redémarrage** (une modification à la main ou un `git pull` est aussi relu).
+Les routes qui modifient quelque chose exigent l'en-tête `X-Admin-Token` si la variable `ADMIN_TOKEN` est définie.
+
+### Triggers (événements → actions automatiques)
+
+Décrits dans `configs/triggers.yaml`, exécutés en arrière-plan (ils ne ralentissent pas `/ask`) et tracés dans
+`logs/evenements.jsonl` et `GET /triggers/executions`.
+
+| Événement | Origine | Action par défaut |
+| :--- | :--- | :--- |
+| `document_ajoute` | `POST /documents` ou fichier déposé dans `data/rag/docs/` | indexation **incrémentale** du document, index remplacé à chaud |
+| `document_supprime` | `DELETE /documents/{id}` ou fichier supprimé | retrait de ses passages de l'index |
+| `prompt_version_creee` | API, CLI ou nouveau `vN.yaml` | **évaluation** : garde-fous présents, variables ; avec `appeler_llm: true`, jeu de questions `data/prompts/jeu_evaluation.yaml` (sources citées, longueur, aucune dose) ; activation auto possible (`activer_si_valide`) |
+| `question_recue` | `POST /ask` | archivage dans `logs/questions.jsonl` |
+| `reponse_generee` | `POST /ask` | métriques par version de prompt ; si `refuse: true`, la question est notée comme **lacune du corpus** |
+| `prompt_active`, `index_reconstruit`, `erreur_llm` | – | journal ; `webhook` disponible (exemple désactivé) |
+
+Une condition `si: {champ: valeur}` filtre l'événement. Un déclencheur se coupe sans redémarrer :
+`POST /triggers/{nom}/desactiver`. La surveillance des dossiers peut aussi tourner seule : `python -m src.triggers.surveiller`.
+
+---
+
 ## 🛣️ Feuille de route
 
 - [x] EDA, nettoyage et détection des doublons
@@ -115,6 +169,7 @@ de données en entrée, puis lancer *Run All*.
 - [x] Suivi MLflow, export ONNX
 - [ ] Versionnement des données et des modèles avec DVC
 - [ ] API FastAPI (`/health`, `/predict`)
+- [x] Assistant RAG avec Groq, prompts versionnés et triggers
 - [ ] Interface web (React)
 - [ ] Docker et docker-compose
 - [ ] CI/CD : GitHub Actions + pytest
