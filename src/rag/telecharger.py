@@ -4,12 +4,13 @@
     python -m src.rag.telecharger --force    # retélécharge tout
 """
 import argparse
+from urllib.parse import urlparse
 
 import httpx
 
 from .chargeur import lire_metadonnees
 from .config import charger_config_rag, chemin_projet
-from urllib.parse import urlparse
+
 ENTETES = {"User-Agent": "Mozilla/5.0 (projet-olivier RAG; usage pedagogique)"}
 TAILLE_MAX = 30 * 1024 * 1024            # 30 Mo
 

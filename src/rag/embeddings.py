@@ -20,7 +20,7 @@ class EmbedderSentenceTransformers(Embedder):
     """Modèle multilingue local (FR / AR / EN). Téléchargé une fois depuis Hugging Face."""
 
     def __init__(self, modele: str = "intfloat/multilingual-e5-small"):
-        from sentence_transformers import SentenceTransformer     # import tardif : dépendance lourde
+        from sentence_transformers import SentenceTransformer  # import tardif : dépendance lourde
         self.nom = f"sentence-transformers:{modele}"
         self._modele = SentenceTransformer(modele)
         # Les modèles e5 attendent ces préfixes ; les autres modèles n'en veulent pas.

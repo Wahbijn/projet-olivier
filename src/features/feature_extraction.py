@@ -64,7 +64,7 @@ def main():
     ap.add_argument("--threads", type=int, default=8)
     args = ap.parse_args()
 
-    import pandas as pd          # import local : l'API n'a pas besoin de pandas
+    import pandas as pd  # import local : l'API n'a pas besoin de pandas
 
     config = charger_config()
     taille = config["pretraitement"]["taille_image"]
