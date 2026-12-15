@@ -13,16 +13,18 @@ COPY requirements-api.txt .
 RUN pip install -r requirements-api.txt
 
 COPY configs/ configs/
+COPY params.yaml params.yaml
 COPY src/ src/
 COPY api/ api/
 
-# Le modèle n'est pas copié dans l'image : il est monté dans /app/models (volume),
-# ce qui permet de changer de version sans reconstruire l'image.
-RUN mkdir -p models && useradd --create-home appuser && chown -R appuser /app
+# Les modèles ne sont pas copiés dans l'image : ils sont montés dans /app/models (volume),
+# ce qui permet de changer de version sans reconstruire l'image. Les modèles du registre
+# MLflow sont lus via MLFLOW_TRACKING_URI (voir env/*.env.example).
+RUN mkdir -p models logs && useradd --create-home appuser && chown -R appuser /app
 USER appuser
 
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" || exit 1
 
 CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]

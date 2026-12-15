@@ -8,9 +8,10 @@ from src.features.recadrage import recadrer, resume_fallback
 
 
 class _Boites:
-    def __init__(self, xyxy, conf):
+    def __init__(self, xyxy, conf, cls=None):
         self.xyxy = torch.tensor(xyxy, dtype=torch.float32).reshape(-1, 4)
         self.conf = torch.tensor(conf, dtype=torch.float32).reshape(-1)
+        self.cls = torch.tensor(cls if cls is not None else [0] * len(conf), dtype=torch.float32).reshape(-1)
 
     def __len__(self):
         return len(self.conf)
@@ -23,8 +24,8 @@ class _Resultat:
 
 class FauxDetecteur:
     """Imite l'API Ultralytics : predict(...) -> [resultat]."""
-    def __init__(self, xyxy, conf):
-        self.boites = _Boites(xyxy, conf) if len(conf) else _Boites(np.zeros((0, 4)), [])
+    def __init__(self, xyxy, conf, cls=None):
+        self.boites = _Boites(xyxy, conf, cls) if len(conf) else _Boites(np.zeros((0, 4)), [])
         self.appels = []
 
     def predict(self, source, conf, imgsz, verbose):
@@ -75,3 +76,12 @@ def test_resume_fallback_par_classe_et_source():
     assert r["n_images"] == 4 and r["n_fallback"] == 1
     assert r["taux_fallback"] == 0.25
     assert r["par_classe"] == {"aculus": 0.0, "healthy": 0.5}
+
+
+def test_renvoie_la_classe_yolo_et_la_boite_brute():
+    img = Image.new("RGB", (200, 100))
+    detecteur = FauxDetecteur([[40, 20, 160, 80]], [0.9], cls=[2])
+    _, infos = recadrer(img, detecteur, marge=0.10, conf=0.25)
+    assert infos["classe"] == 2
+    assert infos["boite_yolo"] == [40, 20, 160, 80]
+    assert infos["boite"] != infos["boite_yolo"]          # la boîte de crop ajoute la marge

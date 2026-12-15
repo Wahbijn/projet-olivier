@@ -1,9 +1,16 @@
-# Dépendances minimales pour servir l'API (image Docker).
-# torch / torchvision sont installés en version CPU dans api/Dockerfile.
+# Dépendances pour servir l'API (image Docker api/Dockerfile).
+# torch / torchvision sont installés en version CPU avant ce fichier (voir api/Dockerfile).
 numpy>=1.26
+pandas>=2.0
 pillow>=10.0
+opencv-python-headless>=4.9
 matplotlib>=3.8
 pyyaml>=6.0
+python-dotenv>=1.0
+mlflow==3.18.0
+ultralytics>=8.3
 fastapi>=0.111
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
+prometheus-client>=0.20
+prometheus-fastapi-instrumentator>=7.0
