@@ -86,7 +86,7 @@ c'est attendu) ; confiance D = 0,143 (signal utile de dérive).
 ## 6. Commandes à lancer le matin
 
 ```powershell
-# validation croisée (longue, environ plusieurs dizaines de minutes sur le GTX 1650)
+# validation croisée (durée non mesurée : 5 plis x 3 époques, lancer et noter le temps)
 venv\Scripts\python.exe -m src.models.cross_validation
 # ou : venv\Scripts\dvc.exe repro validation_croisee
 venv\Scripts\dvc.exe push -r local
