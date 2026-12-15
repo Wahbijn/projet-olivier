@@ -61,10 +61,13 @@ def probabilites(modele, images_224: np.ndarray, appareil: str, lot: int = 64) -
         x = torch.from_numpy(np.ascontiguousarray(images_224[debut:debut + lot])).to(appareil)
         x = x.permute(0, 3, 1, 2).float() / 255.0
         x = (x - moyenne) / ecart
-        with torch.autocast(device_type="cuda", enabled=(appareil == "cuda")):
-            logits = modele(x)
+        # fp32 à l'inférence : l'AMP fp16 (cuDNN, GTX 1650) produit des NaN, qui faussent argmax et KS
+        logits = modele(x)
         sorties.append(torch.softmax(logits.float(), dim=1).cpu())
-    return torch.cat(sorties).numpy()
+    probas = torch.cat(sorties).numpy()
+    if not np.isfinite(probas).all():
+        raise RuntimeError(f"Probabilités non finies : {int((~np.isfinite(probas)).sum())} valeurs")
+    return probas
 
 
 def temps_cpu_ms(modele, repetitions=10):
@@ -90,8 +93,9 @@ def exporter_onnx(modele, chemin):
         ref = m(torch.from_numpy(lot)).numpy()
     sortie = ort.InferenceSession(str(chemin)).run(None, {"image": lot})[0]
     ecart = float(np.abs(ref - sortie).max())
-    if ecart > 1e-3:
-        raise RuntimeError(f"Export ONNX incohérent (écart max {ecart:.2e})")
+    relatif = ecart / float(np.abs(ref).max())   # tolérance relative : les logits peuvent valoir ~400
+    if relatif > 1e-4:
+        raise RuntimeError(f"Export ONNX incohérent (écart max {ecart:.2e}, relatif {relatif:.2e})")
     return ecart
 
 

@@ -67,8 +67,8 @@ def predire(modele, loader, appareil):
     modele.eval()
     vrais, probas = [], []
     for images, etiquettes in loader:
-        with torch.autocast(device_type="cuda", enabled=(appareil == "cuda")):
-            sorties = modele(images.to(appareil))
+        # validation en fp32 : l'AMP fp16 a donné un F1 val figé (0.154) sur ResNet50 (voir docs/architecture.md)
+        sorties = modele(images.to(appareil))
         probas.append(torch.softmax(sorties.float(), dim=1).cpu())
         vrais.append(etiquettes)
     probas = torch.cat(probas).numpy()
