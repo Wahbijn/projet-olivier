@@ -16,8 +16,8 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_API: ghcr.io/${{ github.repository_owner }}/olive-api
-  IMAGE_FRONT: ghcr.io/${{ github.repository_owner }}/olive-frontend
+  IMAGE_API: ghcr.io/wahbijn/olive-api
+  IMAGE_FRONT: ghcr.io/wahbijn/olive-frontend
 
 jobs:
   build-push:
