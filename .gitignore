@@ -53,3 +53,7 @@ logs/
 reports/monitoring/latest.json
 reports/monitoring/evidently.html
 reports/monitoring/ingestion.json
+
+# Journaux et rapports générés
+*.log
+reports/monitoring/
