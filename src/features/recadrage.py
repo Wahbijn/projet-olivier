@@ -18,6 +18,7 @@ Sorties :  data/processed/crops/<idx>.png          crop de chaque image (ordre d
 """
 import argparse
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -31,6 +32,8 @@ SORTIE_DIR_NOM = "crops"
 def recadrer(img: Image.Image, detecteur, marge: float = 0.10, conf: float = 0.25, imgsz: int = 320):
     """Renvoie (crop, infos) pour une image PIL.
 
+    infos : boite (crop, avec marge), boite_yolo (boîte brute du détecteur), classe (indice YOLO ou None),
+            confiance, fallback. Les boîtes sont en pixels de l'image d'origine.
     `detecteur` : modèle Ultralytics (appelable via .predict). Testable avec un faux détecteur."""
     img = img.convert("RGB")
     largeur, hauteur = img.size
@@ -39,18 +42,24 @@ def recadrer(img: Image.Image, detecteur, marge: float = 0.10, conf: float = 0.2
     boites = resultat.boxes
 
     if boites is None or len(boites) == 0:
-        return img, {"boite": [0, 0, largeur, hauteur], "confiance": 0.0, "fallback": True}
+        return img, {"boite": [0, 0, largeur, hauteur], "boite_yolo": None, "classe": None,
+                     "confiance": 0.0, "fallback": True}
 
     indice = int(boites.conf.argmax())
     x0, y0, x1, y1 = [float(v) for v in boites.xyxy[indice].tolist()]
+    brute = [max(0, int(round(x0))), max(0, int(round(y0))),
+             min(largeur, int(round(x1))), min(hauteur, int(round(y1)))]
     dx, dy = (x1 - x0) * marge, (y1 - y0) * marge
     boite = [
         max(0, int(round(x0 - dx))), max(0, int(round(y0 - dy))),
         min(largeur, int(round(x1 + dx))), min(hauteur, int(round(y1 + dy))),
     ]
+    classe, confiance = int(boites.cls[indice]), float(boites.conf[indice])
     if boite[2] <= boite[0] or boite[3] <= boite[1]:               # boîte dégénérée
-        return img, {"boite": [0, 0, largeur, hauteur], "confiance": 0.0, "fallback": True}
-    return img.crop(tuple(boite)), {"boite": boite, "confiance": float(boites.conf[indice]), "fallback": False}
+        return img, {"boite": [0, 0, largeur, hauteur], "boite_yolo": None, "classe": None,
+                     "confiance": 0.0, "fallback": True}
+    return img.crop(tuple(boite)), {"boite": boite, "boite_yolo": brute, "classe": classe,
+                                    "confiance": confiance, "fallback": False}
 
 
 def charger_detecteur(chemin=None):
@@ -66,7 +75,7 @@ def limiter(manifest: pd.DataFrame, max_images) -> pd.DataFrame:
     return manifest.groupby("split", group_keys=False).head(int(max_images)).reset_index(drop=True)
 
 
-def recadrer_manifeste(manifest: pd.DataFrame, detecteur, marge, conf, imgsz, sortie: "Path"):
+def recadrer_manifeste(manifest: pd.DataFrame, detecteur, marge, conf, imgsz, sortie: Path):
     """Recadre chaque ligne du manifest, écrit les crops et renvoie le manifest des crops."""
     sortie.mkdir(parents=True, exist_ok=True)
     lignes = []
