@@ -56,6 +56,8 @@ def main() -> None:
     parser.add_argument("--rate", type=float, default=1.0, help="requêtes par seconde")
     parser.add_argument("--n", type=int, default=100, help="nombre total de requêtes")
     parser.add_argument("--url", default="http://127.0.0.1:8000")
+    parser.add_argument("--suivi-toutes", type=int, default=0,
+                        help="lancer le flow de suivi de dérive toutes les N requêtes (0 : jamais)")
     args = parser.parse_args()
 
     params = charger_params()
@@ -79,6 +81,11 @@ def main() -> None:
                 erreurs += 1
                 print(f"requête {i} : {e}")
             latences.append((time.perf_counter() - debut) * 1000)
+            if args.suivi_toutes and (i + 1) % args.suivi_toutes == 0:
+                from flows.monitoring_flow import (
+                    monitoring_flow,  # import tardif : Prefect n'est pas requis sans --suivi-toutes
+                )
+                monitoring_flow()
             reste = intervalle - (time.perf_counter() - debut)
             if reste > 0:
                 time.sleep(reste)

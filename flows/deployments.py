@@ -1,12 +1,17 @@
-"""Déploiements Prefect avec planification. Lancer une fois, il reste actif et exécute les flows :
+"""Déploiements Prefect des trois flows, sur le pool de travail « olive-pool ».
 
-    python flows/deployments.py
+Préparation (une fois, serveur Prefect et worker dans deux fenêtres, depuis la racine du projet) :
+    venv\\Scripts\\prefect.exe server start --host 127.0.0.1 --port 4200
+    venv\\Scripts\\prefect.exe work-pool create olive-pool --type process
+    venv\\Scripts\\prefect.exe worker start --pool olive-pool
 
-- entrainement-continu : chaque lundi à 03:00 (étapes obsolètes seulement ; validation croisée jamais)
-- ingestion-donnees    : chaque jour à 02:00
-- suivi-derive         : toutes les heures
-Le serveur Prefect est celui de PREFECT_API_URL (docker compose --profile orchestration) ou un
-serveur éphémère local si la variable est absente.
+Déploiement (avec PREFECT_API_URL=http://127.0.0.1:4200/api) :
+    venv\\Scripts\\python.exe flows\\deployments.py
+
+Planification :
+- entrainement-hebdo   : chaque lundi à 03:00 (étapes obsolètes seulement ; validation croisée jamais)
+- ingestion-quotidienne: chaque jour à 02:00
+- suivi-horaire        : toutes les heures (déclenche l'entraînement en dry-run si dérive détectée)
 """
 import sys
 from pathlib import Path
@@ -15,20 +20,25 @@ RACINE = Path(__file__).resolve().parents[1]
 if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
-from prefect import serve  # noqa: E402
-
-from flows.entrainement_flow import entrainement_flow  # noqa: E402
-from flows.ingestion_flow import ingestion_flow  # noqa: E402
-from flows.monitoring_flow import monitoring_flow  # noqa: E402
+POOL = "olive-pool"
 
 
 def main() -> None:
-    serve(
-        entrainement_flow.to_deployment(name="entrainement-hebdo", cron="0 3 * * 1",
-                                        parameters={"declencheur": "cron"}),
-        ingestion_flow.to_deployment(name="ingestion-quotidienne", cron="0 2 * * *"),
-        monitoring_flow.to_deployment(name="suivi-horaire", cron="0 * * * *"),
-    )
+
+    from flows.entrainement_flow import entrainement_flow
+    from flows.ingestion_flow import ingestion_flow
+    from flows.monitoring_flow import monitoring_flow
+
+    source = str(RACINE)
+    entrainement_flow.from_source(source, "flows/entrainement_flow.py:entrainement_flow").deploy(
+        name="entrainement-hebdo", work_pool_name=POOL, cron="0 3 * * 1",
+        parameters={"declencheur": "cron"}, build=False, push=False)
+    ingestion_flow.from_source(source, "flows/ingestion_flow.py:ingestion_flow").deploy(
+        name="ingestion-quotidienne", work_pool_name=POOL, cron="0 2 * * *", build=False, push=False)
+    monitoring_flow.from_source(source, "flows/monitoring_flow.py:monitoring_flow").deploy(
+        name="suivi-horaire", work_pool_name=POOL, cron="0 * * * *", build=False, push=False)
+    print("Déploiements créés : entrainement-continu/entrainement-hebdo, ingestion-donnees/"
+          "ingestion-quotidienne, suivi-derive/suivi-horaire")
 
 
 if __name__ == "__main__":

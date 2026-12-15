@@ -1,13 +1,3 @@
-# Pile complète, par profils (un profil = un sous-ensemble de services) :
-#
-#   docker compose --profile app up --build           # API + interface
-#   docker compose --profile app --profile monitoring up   # + Prometheus et Grafana
-#   docker compose --profile orchestration up         # + serveur Prefect
-#   docker compose --profile mlflow up                # + serveur MLflow (registre partagé en local)
-#
-# Variables : fichier .env à la racine (dev) ou env/<environnement>.env (staging, prod),
-# choisi par ENV_FILE. Voir env/*.env.example. Ports : API_PORT, FRONT_PORT.
-# Interfaces : API http://localhost:${API_PORT:-8000}/docs · Interface http://localhost:${FRONT_PORT:-8080}
 
 name: ${COMPOSE_PROJECT_NAME:-olivier}
 
@@ -26,9 +16,17 @@ services:
     <<: *env
     ports:
       - "${API_PORT:-8000}:8000"
+    # MLflow local (et non le serveur partagé de .env) : le registre est lu en lecture seule.
+    # Les artefacts enregistrés pointent vers des chemins Windows absolus : hors de ce conteneur,
+    # le prédicteur bascule donc sur les fichiers de models/ (signalé dans /health > erreur).
+    environment:
+      MLFLOW_TRACKING_URI: sqlite:////app/mlruns-local/mlflow.db
     volumes:
-      - ./models:/app/models:ro          # modèle de secours (les modèles du registre sont téléchargés)
+      - ./models:/app/models               # modèles de secours (classifieur champion, YOLO)
+      - ./mlflow.db:/app/mlruns-local/mlflow.db
+      - ./mlartifacts:/app/mlartifacts:ro
       - ./logs:/app/logs                 # journaux JSONL des prédictions et des erreurs (Phase 6)
+      - ./reports/monitoring:/app/reports/monitoring:ro   # olive_drift_share lu à chaque scrape
     restart: unless-stopped
 
   frontend:
