@@ -16,11 +16,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from PIL import Image, UnidentifiedImageError
 from prometheus_client import REGISTRY
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel
 
+from api.admin_routes import router as admin_router                # prompts versionnés, documents, triggers
+from api.rag_routes import arreter_rag, charger_rag, router as rag_router      # RAG (1/3)
 from api.rag_routes import charger_rag  # RAG (1/3)
 from api.rag_routes import router as rag_router
 from src.models.predict import Predicteur
@@ -46,6 +49,7 @@ async def cycle_de_vie(app: FastAPI):
     etat["predicteur"], etat["erreur"] = construire_predicteur()    # échec : service dégradé, pas d'arrêt
     charger_rag()           # RAG (2/3) : assistant optionnel, n'empêche jamais l'API de démarrer
     yield
+    arreter_rag()           # termine les triggers en cours et la surveillance des dossiers
 
 
 app = FastAPI(
@@ -59,6 +63,7 @@ app = FastAPI(
 # Autorise l'interface web (React) à appeler l'API
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(rag_router)                                    # RAG (3/3)
+app.include_router(admin_router)
 # /metrics : requêtes HTTP (http_request_duration_seconds) + compteurs métier (src/monitoring/metriques.py)
 Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 metriques.enregistrer_collecteur_derive(REGISTRY)
@@ -133,6 +138,10 @@ class Analyse(BaseModel):
 
 
 # ---------- Routes ----------
+@app.get("/", include_in_schema=False)
+def accueil():
+    """L'adresse racine n'a pas de page : on renvoie vers la documentation interactive."""
+    return RedirectResponse("/docs")
 def _modeles_sante(p: Predicteur) -> list[ModeleSante]:
     return [
         ModeleSante(role="detecteur", **p.versions["detecteur"]),

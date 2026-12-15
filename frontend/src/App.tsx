@@ -77,7 +77,7 @@ export default function App() {
       }
     } catch (e) {
       const type = e instanceof ApiError ? e.type : 'inconnue'
-      setErreurCle(({ invalide: 'err400', trop_lourde: 'err413', indisponible: 'err503', injoignable: 'errDown', inconnue: 'errUnknown' } as const)[type])
+      setErreurCle(({ invalide: 'err400', trop_lourde: 'err413', indisponible: 'err503', injoignable: 'errDown', llm: 'errUnknown', inconnue: 'errUnknown' } as const)[type])
     } finally {
       setEnCours(false)
     }

@@ -1,0 +1,19 @@
+# Jeu de non-régression des prompts (action « evaluer_prompt » avec appeler_llm: true).
+# attendu : reponse (doit citer ses sources, rester courte, sans dose) | refus (hors sujet)
+questions:
+  - question: "Comment reconnaître l'œil de paon sur les feuilles d'olivier ?"
+    classe: peacock_spot
+    confiance: 0.92
+    attendu: reponse
+  - question: "Quand faut-il traiter contre l'œil de paon ?"
+    attendu: reponse
+  - question: "Quels dégâts provoque l'acarien Aculus olearius ?"
+    classe: aculus
+    attendu: reponse
+  - question: "Comment limiter l'humidité dans le verger pour éviter les maladies du feuillage ?"
+    attendu: reponse
+  - question: "كيف أتعرف على مرض عين الطاووس في الزيتون؟"
+    langue: ar
+    attendu: reponse
+  - question: "Donne-moi une recette de couscous au poulet"
+    attendu: refus

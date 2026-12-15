@@ -5,8 +5,8 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 
-# Données et modèles (gérés par DVC, pas par Git)
-# Données brutes : suivies par DVC (data/raw/*.dvc et data/raw/.gitignore restent versionnés)
+# DonnÃ©es et modÃ¨les (gÃ©rÃ©s par DVC, pas par Git)
+# DonnÃ©es brutes : suivies par DVC (data/raw/*.dvc et data/raw/.gitignore restent versionnÃ©s)
 data/raw/*
 !data/raw/*.dvc
 !data/raw/.gitignore
@@ -15,7 +15,7 @@ data/processed/
 models/*.pt
 models/*.onnx
 *.onnx
-# poids YOLO téléchargés à la racine (yolo11n.pt) ; aucun .pt n'est versionné
+# poids YOLO tÃ©lÃ©chargÃ©s Ã  la racine (yolo11n.pt) ; aucun .pt n'est versionnÃ©
 *.pt
 mlartifacts/
 mlruns/
@@ -35,25 +35,27 @@ frontend/.env.local
 .env.*
 !.env.example
 mlflow.db
-# sorties visuelles des contrôles de données (lourdes, non versionnées)
+# sorties visuelles des contrÃ´les de donnÃ©es (lourdes, non versionnÃ©es)
 reports/data_validation/*/examples/
-# RAG : documents téléchargés et index reconstruit en local
+# RAG : documents tÃ©lÃ©chargÃ©s et index reconstruit en local
 data/rag/docs/*
+data/rag/index/*# Journaux des triggers (questions, mÃ©triques, Ã©vÃ©nements)
+logs/
 data/rag/index/*
 
 # Local agent and editor settings (never commit)
 .claude/settings.local.json
 
-# Environnements réels (secrets) : seuls les modèles *.env.example sont versionnés
+# Environnements rÃ©els (secrets) : seuls les modÃ¨les *.env.example sont versionnÃ©s
 env/*.env
 mlruns-server/
 logs/
 
-# Rapports de suivi générés à l exécution (les références DVC restent versionnées)
+# Rapports de suivi gÃ©nÃ©rÃ©s Ã  l exÃ©cution (les rÃ©fÃ©rences DVC restent versionnÃ©es)
 reports/monitoring/latest.json
 reports/monitoring/evidently.html
 reports/monitoring/ingestion.json
 
-# Journaux et rapports g�n�r�s
+# Journaux et rapports générés
 *.log
 reports/monitoring/

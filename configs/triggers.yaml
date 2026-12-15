@@ -1,0 +1,64 @@
+# Déclencheurs : quel événement lance quelle action, et à quelle condition.
+#
+# Événements : document_ajoute, document_supprime, index_reconstruit, prompt_version_creee,
+#              prompt_active, question_recue, reponse_generee, erreur_llm
+# Actions    : reindexer_document, retirer_document, reconstruire_index, evaluer_prompt,
+#              metriques_prompt, enregistrer_question, signaler_lacune, webhook
+# Condition  : « si: {champ: valeur} » (une liste = l'une des valeurs) sur les données de l'événement.
+
+triggers:
+  asynchrone: true                       # actions exécutées en arrière-plan (ne ralentit pas /ask)
+  max_workers: 2
+  journal: logs/evenements.jsonl         # tous les événements et exécutions (audit)
+
+  surveillance:                          # dépôt manuel de fichiers dans data/rag/docs ou prompts/
+    actif: true
+    intervalle_secondes: 5
+
+  declencheurs:
+    # ---- Ajout / suppression d'un document -> mise à jour de l'index à chaud ----
+    - nom: indexer_nouveau_document
+      evenement: document_ajoute
+      action: reindexer_document
+      description: Découpe et vectorise le document, puis remplace l'index sans redémarrer l'API.
+
+    - nom: desindexer_document
+      evenement: document_supprime
+      action: retirer_document
+
+    # ---- Nouvelle version de prompt -> évaluation automatique (porte de qualité) ----
+    - nom: evaluer_nouvelle_version
+      evenement: prompt_version_creee
+      si: {nom: systeme_rag}
+      action: evaluer_prompt
+      parametres:
+        contient: ["UNIQUEMENT", "<sources>", "ingénieur agronome"]   # garde-fous à ne pas supprimer
+        appeler_llm: false               # true : passe data/prompts/jeu_evaluation.yaml au LLM (coûte des jetons)
+        jeu: data/prompts/jeu_evaluation.yaml
+        max_mots: 200
+        seuil: 0.8
+        activer_si_valide: false         # true : la version est activée automatiquement si elle passe
+
+    # ---- Nouvelle question / réponse -> traçabilité et suivi qualité ----
+    - nom: archiver_question
+      evenement: question_recue
+      action: enregistrer_question
+      parametres: {fichier: logs/questions.jsonl, champs: [question, classe, langue, tours_historique]}
+
+    - nom: metriques_par_version_de_prompt
+      evenement: reponse_generee
+      action: metriques_prompt
+      parametres: {fichier: logs/metriques_prompts.json}
+
+    - nom: lacunes_du_corpus
+      evenement: reponse_generee
+      si: {refuse: true}
+      action: signaler_lacune
+      parametres: {fichier: logs/questions_sans_reponse.jsonl, seuil_alerte: 20}
+
+    # ---- Exemple : notifier un outil externe (désactivé) ----
+    - nom: notifier_equipe
+      evenement: prompt_active
+      action: webhook
+      actif: false
+      parametres: {url: "https://exemple.invalid/webhook", delai: 5}
