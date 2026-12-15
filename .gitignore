@@ -48,3 +48,8 @@ data/rag/index/*
 env/*.env
 mlruns-server/
 logs/
+
+# Rapports de suivi générés à l exécution (les références DVC restent versionnées)
+reports/monitoring/latest.json
+reports/monitoring/evidently.html
+reports/monitoring/ingestion.json

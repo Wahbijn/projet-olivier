@@ -17,14 +17,17 @@ from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
+from prometheus_client import REGISTRY
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel
 
 from api.rag_routes import charger_rag  # RAG (1/3)
 from api.rag_routes import router as rag_router
 from src.models.predict import Predicteur
+from src.monitoring import drift, journal, metriques
 
 TAILLE_MAX_OCTETS = 10 * 1024 * 1024        # 10 Mo
-journal = logging.getLogger("olive.api")
+journal_api = logging.getLogger("olive.api")
 etat: dict = {"predicteur": None, "erreur": None}
 
 
@@ -34,7 +37,7 @@ def construire_predicteur() -> tuple[Predicteur | None, str | None]:
         nouveau = Predicteur()
         return nouveau, "; ".join(nouveau.erreurs) or None
     except Exception as e:
-        journal.exception("chargement des modèles impossible")
+        journal_api.exception("chargement des modèles impossible")
         return None, f"Modèles indisponibles : {e}"
 
 
@@ -56,6 +59,9 @@ app = FastAPI(
 # Autorise l'interface web (React) à appeler l'API
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(rag_router)                                    # RAG (3/3)
+# /metrics : requêtes HTTP (http_request_duration_seconds) + compteurs métier (src/monitoring/metriques.py)
+Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+metriques.enregistrer_collecteur_derive(REGISTRY)
 
 
 # ---------- Schémas (contrat des réponses, identique à frontend/src/types.ts) ----------
@@ -160,7 +166,26 @@ async def predict(fichier: UploadFile = File(...), heatmap: bool = True):  # noq
         raise HTTPException(status_code=400, detail="Le fichier envoyé n'est pas une image valide.") from None
 
     # Calcul lourd : exécuté hors de la boucle principale pour ne pas bloquer l'API
-    return await run_in_threadpool(p.predire, img, heatmap)
+    try:
+        resultat = await run_in_threadpool(p.predire, img, heatmap)
+    except Exception as e:
+        journal_erreur("prediction", str(e))
+        raise HTTPException(status_code=500, detail="Erreur pendant la prédiction.") from None
+    # Journal et métriques : un échec ici ne doit jamais faire échouer la requête
+    try:
+        journal.enregistrer_prediction(resultat, len(contenu), drift.luminosite(img))
+        metriques.observer(resultat)
+    except Exception:
+        journal_api.exception("journal ou métriques indisponibles")
+    return resultat
+
+
+def journal_erreur(etape: str, message: str) -> None:
+    metriques.ERREURS.labels(etape=etape).inc()
+    try:
+        journal.enregistrer_erreur(etape, message)
+    except Exception:
+        journal_api.exception("journal d'erreurs indisponible")
 
 
 @app.post("/admin/reload", response_model=Sante)
@@ -177,5 +202,5 @@ async def reload_modeles(x_admin_token: str | None = Header(default=None)):
         # on garde l'ancien modèle en service plutôt que de passer en erreur
         raise HTTPException(status_code=503, detail=erreur or "Rechargement impossible.")
     etat["predicteur"], etat["erreur"] = nouveau, erreur   # bascule : les requêtes en cours finissent
-    journal.info("modèles rechargés : %s", nouveau.versions)
+    journal_api.info("modèles rechargés : %s", nouveau.versions)
     return health()

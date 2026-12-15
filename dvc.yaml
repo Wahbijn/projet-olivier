@@ -164,9 +164,19 @@ stages:
           - modeles.resnet50_baseline
           - entrainement
           - augmentation
-    outs:
-      - reports/classification/cv.json:
-          cache: false
     metrics:
       - reports/classification/cv.json:
           cache: false
+
+  reference_monitoring:
+    cmd: python -m src.monitoring.reference
+    deps:
+      - src/monitoring/reference.py
+      - src/monitoring/drift.py
+      - src/models/predict.py
+      - data/interim/detection_manifest.csv
+    params:
+      - params.yaml:
+          - monitoring
+    outs:
+      - reports/monitoring/reference.csv
