@@ -7,6 +7,13 @@ COPY . .
 # URL de l'API, figée au moment du build (variable Vite)
 ARG VITE_API_URL=http://127.0.0.1:8000
 ENV VITE_API_URL=$VITE_API_URL
+# Liens de la page « Système / MLOps » (vides : lien non affiché)
+ARG VITE_MLFLOW_URL=
+ARG VITE_PREFECT_URL=
+ARG VITE_GRAFANA_URL=
+ENV VITE_MLFLOW_URL=$VITE_MLFLOW_URL \
+    VITE_PREFECT_URL=$VITE_PREFECT_URL \
+    VITE_GRAFANA_URL=$VITE_GRAFANA_URL
 RUN npm run build
 
 # ---- Étape 2 : service des fichiers statiques via nginx ----
