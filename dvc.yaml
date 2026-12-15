@@ -1,14 +1,3 @@
-# Pipeline reproductible : `dvc repro` relance uniquement les étapes dont une dépendance a changé
-# (code, données, params.yaml, configs/config.yaml). Reproduction complète : dvc pull && dvc repro
-#
-#   data/raw/uguz ─► detection_dataset ─► annotation ─► entrainement_yolo (models/yolo_best.pt)
-#                          │                                   │
-#                          └── découpage UNIQUE (manifest) ─────┤
-#                                                              ▼
-#   data/raw/uguz ─► recadrage (YOLO, toutes les images) ─► preparation (224x224) ─► entrainement@<modele> ─► evaluation
-#
-# Le découpage (data/interim/detection_manifest.csv, par groupe de feuilles) est produit par detection_dataset
-# et partagé par le détecteur ET les classifieurs : aucune feuille ne se retrouve dans deux splits.
 
 stages:
   detection_dataset:
@@ -102,10 +91,6 @@ stages:
     foreach:
       - resnet50_baseline
       - efficientnet_b0_lr1e-4
-      - efficientnet_b0_lr3e-4
-      - efficientnet_b0_augfort
-      - convnext_tiny
-      - swin_t
     do:
       cmd: python -m src.models.train --modele ${item}
       deps:
@@ -136,10 +121,6 @@ stages:
       - data/processed/crops
       - models/resnet50_baseline.pt
       - models/efficientnet_b0_lr1e-4.pt
-      - models/efficientnet_b0_lr3e-4.pt
-      - models/efficientnet_b0_augfort.pt
-      - models/convnext_tiny.pt
-      - models/swin_t.pt
     params:
       - configs/config.yaml:
           - modele_deploye.seuil_confiance
