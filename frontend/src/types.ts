@@ -25,10 +25,11 @@ export interface Sante {
   classes: string[]
   seuil_confiance: number | null
   erreur: string | null
-  /** Détecteur et classifieur (contrat à venir : absent tant que l'API ne le renvoie pas) */
-  modeles?: ModeleSante[]
+  /** Détecteur et classifieur : versions, alias et origine (registre ou local) */
+  modeles: ModeleSante[]
 }
 
+/** Vue « diagnostic » : sous-ensemble de la chaîne, utilisé par la carte de résultat. */
 export interface Prediction {
   classe: Classe
   classe_predite: ClasseMaladie
@@ -37,17 +38,10 @@ export interface Prediction {
   probabilites: Record<ClasseMaladie, number>
   seuil_confiance: number
   heatmap_base64: string | null
-  /** Image réellement analysée (PNG 224×224), si l'API la renvoie */
-  image_base64?: string | null
-  /** Boîte [x0, y0, x1, y1] du recadrage YOLO, en pixels de la photo envoyée */
-  recadrage_boite?: [number, number, number, number] | null
-  /** true : aucune feuille détectée, l'image entière a été analysée */
-  recadrage_fallback?: boolean
 }
 
 /**
- * Contrat cible de POST /predict : chaîne complète YOLO → recadrage → classifieur → Grad-CAM.
- * Le backend le renverra après la mise à jour de l'API (Phase 4) ; l'interface l'accepte déjà.
+ * Contrat de POST /predict : chaîne complète YOLO → recadrage → classifieur → Grad-CAM (api/main.py, Analyse).
  */
 export interface Detection {
   /** Boîte [x0, y0, x1, y1] en pixels de la photo envoyée (coordonnées d'origine) */
