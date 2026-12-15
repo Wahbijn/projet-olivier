@@ -1,26 +1,103 @@
-# Lancement de l'application complète :
-#   docker compose up --build
-# API : http://localhost:8000/docs   |   Interface : http://localhost:8080
-# Prérequis : models/model_V1.pt présent (dvc pull, ou dvc repro)
+# Pile complète, par profils (un profil = un sous-ensemble de services) :
+#
+#   docker compose --profile app up --build           # API + interface
+#   docker compose --profile app --profile monitoring up   # + Prometheus et Grafana
+#   docker compose --profile orchestration up         # + serveur Prefect
+#   docker compose --profile mlflow up                # + serveur MLflow (registre partagé en local)
+#
+# Variables : fichier .env à la racine (dev) ou env/<environnement>.env (staging, prod),
+# choisi par ENV_FILE. Voir env/*.env.example. Ports : API_PORT, FRONT_PORT.
+# Interfaces : API http://localhost:${API_PORT:-8000}/docs · Interface http://localhost:${FRONT_PORT:-8080}
+
+name: ${COMPOSE_PROJECT_NAME:-olivier}
+
+x-env: &env
+  env_file:
+    - ${ENV_FILE:-.env}
 
 services:
+  # ----------------------------------------------------------------- profil app
   api:
+    profiles: [app]
+    image: ${IMAGE_API:-olive-api}:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: api/Dockerfile
+    <<: *env
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     volumes:
-      - ./models:/app/models:ro
+      - ./models:/app/models:ro          # modèle de secours (les modèles du registre sont téléchargés)
+      - ./logs:/app/logs                 # journaux JSONL des prédictions et des erreurs (Phase 6)
     restart: unless-stopped
 
   frontend:
+    profiles: [app]
+    image: ${IMAGE_FRONT:-olive-frontend}:${IMAGE_TAG:-local}
     build:
       context: ./frontend
       args:
-        VITE_API_URL: http://localhost:8000   # URL vue par le navigateur
+        # Variables Vite : figées au moment du build de l'image
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+        VITE_MLFLOW_URL: ${VITE_MLFLOW_URL:-}
+        VITE_PREFECT_URL: ${VITE_PREFECT_URL:-}
+        VITE_GRAFANA_URL: ${VITE_GRAFANA_URL:-}
     ports:
-      - "8080:80"
+      - "${FRONT_PORT:-8080}:80"
     depends_on:
       - api
+    restart: unless-stopped
+
+  # ----------------------------------------------------------- profil monitoring
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v2.54.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:11.2.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  # ------------------------------------------------------ profil orchestration
+  prefect:
+    profiles: [orchestration]
+    image: prefecthq/prefect:3-latest
+    command: prefect server start --host 0.0.0.0 --port 4200
+    environment:
+      PREFECT_SERVER_API_HOST: 0.0.0.0
+    ports:
+      - "4200:4200"
+    restart: unless-stopped
+
+  # ------------------------------------------------------------ profil mlflow
+  mlflow:
+    profiles: [mlflow]
+    build:
+      context: docker/mlflow
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlruns/mlflow.db
+      --default-artifact-root /mlruns/artifacts
+    volumes:
+      - ./mlruns-server:/mlruns          # base SQLite et artefacts, hors Git
+    ports:
+      - "5000:5000"
     restart: unless-stopped
