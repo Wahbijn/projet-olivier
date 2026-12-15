@@ -55,13 +55,16 @@ def enregistrer_classifieur(client: MlflowClient) -> str:
 
     run_id = ckpt["mlflow_run_id"]
     with mlflow.start_run(run_id=run_id):
-        info = mlflow.pytorch.log_model(modele, name="modele", signature=signature, input_example=exemple)
+        info = mlflow.pytorch.log_model(modele, name="modele", signature=signature, input_example=exemple,
+                                        serialization_format="pickle")  # nn.Module : Grad-CAM accède aux couches
 
     assurer_modele(client, NOM_CLASSIFIEUR)
     version = mlflow.register_model(info.model_uri, NOM_CLASSIFIEUR)
     metriques = client.get_run(run_id).data.metrics
     client.set_model_version_tag(NOM_CLASSIFIEUR, version.version, "source_modele", nom_modele)
     for cle, valeur in tags_communs({"architecture": ckpt["architecture"], "run_mlflow": run_id,
+                                     "classes": ",".join(classes), "seuil_confiance": ckpt.get("seuil_confiance", 0.8),
+                                     "taille_entree": ckpt["taille_entree"],
                                      "robustesse_f1": metriques.get("robustesse_f1"),
                                      "f1_macro_test_propre": metriques.get("f1_macro_test_propre")}).items():
         client.set_model_version_tag(NOM_CLASSIFIEUR, version.version, cle, valeur)
@@ -93,16 +96,20 @@ def enregistrer_detecteur(client: MlflowClient) -> str:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sans-promotion", action="store_true", help="enregistrer seulement (alias challenger)")
+    parser.add_argument("--seulement", choices=["classifieur", "detecteur"], help="ne traiter qu'un modèle")
     args = parser.parse_args()
 
     print("Suivi :", configurer_suivi())
     client = MlflowClient()
-    classif = enregistrer_classifieur(client)
-    detect = enregistrer_detecteur(client)
-    print(f"Enregistré : {NOM_CLASSIFIEUR} v{classif} (challenger), {NOM_DETECTEUR} v{detect} (challenger)")
+    a_traiter = {"classifieur": [NOM_CLASSIFIEUR], "detecteur": [NOM_DETECTEUR]}
+    modeles = a_traiter[args.seulement] if args.seulement else [NOM_CLASSIFIEUR, NOM_DETECTEUR]
+    if NOM_CLASSIFIEUR in modeles:
+        print(f"{NOM_CLASSIFIEUR} : version {enregistrer_classifieur(client)} (challenger)")
+    if NOM_DETECTEUR in modeles:
+        print(f"{NOM_DETECTEUR} : version {enregistrer_detecteur(client)} (challenger)")
     if args.sans_promotion:
         return
-    for modele in (NOM_CLASSIFIEUR, NOM_DETECTEUR):
+    for modele in modeles:
         decision = promouvoir(modele, client=client)
         print(f"{modele} : {decision['action']} – {decision['raison']}")
         champion = version_alias(client, modele, "champion")

@@ -41,8 +41,8 @@ def nettoyer_document(texte: str) -> str:
     def candidate(ligne: str) -> bool:
         return 15 <= len(ligne.strip()) <= 250
 
-    repetitions = Counter(cle(l) for l in lignes if candidate(l))
-    texte = "\n".join(l for l in lignes if not (candidate(l) and repetitions[cle(l)] >= 3))
+    repetitions = Counter(cle(ligne) for ligne in lignes if candidate(ligne))
+    texte = "\n".join(ligne for ligne in lignes if not (candidate(ligne) and repetitions[cle(ligne)] >= 3))
 
     for m in TITRE_BIBLIOGRAPHIE.finditer(texte):     # premier titre « References » dans la fin du document
         if m.start() > 0.4 * len(texte):
