@@ -5,12 +5,22 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 
-# Données et modèles (gérés par DVC, pas par Git)
+# DonnÃ©es et modÃ¨les (gÃ©rÃ©s par DVC, pas par Git)
+# DonnÃ©es brutes : suivies par DVC (data/raw/*.dvc et data/raw/.gitignore restent versionnÃ©s)
 data/raw/*
-!data/raw/.gitkeep
+!data/raw/*.dvc
+!data/raw/.gitignore
+data/processed/
+/data/interim/
 models/*.pt
 models/*.onnx
+*.onnx
+# poids YOLO tÃ©lÃ©chargÃ©s Ã  la racine (yolo11n.pt) ; aucun .pt n'est versionnÃ©
+*.pt
 mlartifacts/
+mlruns/
+# dossier de travail Ultralytics
+/runs/
 
 # Divers
 .vscode/
@@ -19,7 +29,33 @@ mlartifacts/
 frontend/node_modules/
 frontend/dist/
 frontend/.env.local
-# RAG : documents téléchargés et index reconstruit en local
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+mlflow.db
+# sorties visuelles des contrÃ´les de donnÃ©es (lourdes, non versionnÃ©es)
+reports/data_validation/*/examples/
+# RAG : documents tÃ©lÃ©chargÃ©s et index reconstruit en local
 data/rag/docs/*
-data/rag/index/*# Journaux des triggers (questions, métriques, événements)
+data/rag/index/*# Journaux des triggers (questions, mÃ©triques, Ã©vÃ©nements)
 logs/
+data/rag/index/*
+
+# Local agent and editor settings (never commit)
+.claude/settings.local.json
+
+# Environnements rÃ©els (secrets) : seuls les modÃ¨les *.env.example sont versionnÃ©s
+env/*.env
+mlruns-server/
+logs/
+
+# Rapports de suivi gÃ©nÃ©rÃ©s Ã  l exÃ©cution (les rÃ©fÃ©rences DVC restent versionnÃ©es)
+reports/monitoring/latest.json
+reports/monitoring/evidently.html
+reports/monitoring/ingestion.json
+
+# Journaux et rapports générés
+*.log
+reports/monitoring/

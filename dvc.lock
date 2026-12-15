@@ -1,0 +1,474 @@
+schema: '2.0'
+stages:
+  detection_dataset:
+    cmd: python -m src.data.make_detection_dataset
+    deps:
+    - path: data/raw/uguz
+      hash: md5
+      md5: ecf4acc19d914a3e073341632ffa283d.dir
+      size: 102691776
+      nfiles: 3400
+    - path: src/data/make_detection_dataset.py
+      hash: md5
+      md5: 3eeafce684892d291ce43a0949afef5f
+      size: 8724
+    params:
+      params.yaml:
+        detection.decoupage:
+          train: 0.7
+          val: 0.2
+          test: 0.1
+          seed: 42
+      configs/config.yaml:
+        detection.correspondance_classes:
+          Healthy: healthy
+          aculus_olearius: aculus
+          olive_peacock_spot: peacock_spot
+          Saglikli: healthy
+          Pas_Akari: aculus
+          Kus_Gozu_Mantari: peacock_spot
+        detection.sources:
+        - data/raw/uguz/dataset
+    outs:
+    - path: data/interim/detection_manifest.csv
+      hash: md5
+      md5: b692ba3ea9bd990c1d4ee8b87d998f94
+      size: 290759
+    - path: reports/data_validation/detection_dataset.json
+      hash: md5
+      md5: 1e2d012bea89f54685cc0d8f46ad8803
+      size: 985
+    - path: reports/data_validation/label_conflicts.csv
+      hash: md5
+      md5: e14bac56c7a1963f5ddd9fb724e2a7e2
+      size: 1479
+  annotation:
+    cmd: python -m src.features.auto_annotate
+    deps:
+    - path: data/interim/detection_manifest.csv
+      hash: md5
+      md5: b692ba3ea9bd990c1d4ee8b87d998f94
+      size: 290759
+    - path: data/raw/uguz
+      hash: md5
+      md5: ecf4acc19d914a3e073341632ffa283d.dir
+      size: 102691776
+      nfiles: 3400
+    - path: src/features/auto_annotate.py
+      hash: md5
+      md5: 009ec09c6a69559c38b1465c862b397b
+      size: 6067
+    params:
+      params.yaml:
+        detection.annotation:
+          marge: 0.05
+          hsv_min:
+          - 10
+          - 30
+          - 25
+          hsv_max:
+          - 95
+          - 255
+          - 255
+          aire_min: 0.02
+          revue_par_classe: 30
+      configs/config.yaml:
+        detection.classes:
+        - healthy
+        - aculus
+        - peacock_spot
+    outs:
+    - path: data/processed/yolo
+      hash: md5
+      md5: 879a5f15208111d80379e0d1d133098c.dir
+      size: 184645450
+      nfiles: 6574
+    - path: reports/annotation_review
+      hash: md5
+      md5: dcd956e8fc2c3e4265a2d52aa4a78872.dir
+      size: 6096423
+      nfiles: 92
+    - path: reports/annotation_summary.json
+      hash: md5
+      md5: 2517f2daff029e35eeafa622f67a9806
+      size: 161
+  entrainement_yolo:
+    cmd: python -m src.models.train_yolo
+    deps:
+    - path: data/processed/yolo
+      hash: md5
+      md5: 879a5f15208111d80379e0d1d133098c.dir
+      size: 184645450
+      nfiles: 6574
+    - path: src/models/train_yolo.py
+      hash: md5
+      md5: 755656bc9e4f99c309c16c1bc6e48ff6
+      size: 5405
+    params:
+      params.yaml:
+        detection.yolo:
+          experience: olive-detection
+          modele: models/pretrained/yolo11n.pt
+          imgsz: 320
+          epochs: 100
+          batch: 16
+          patience: 20
+          workers: 2
+          seed: 42
+          conf_image: 0.25
+      configs/config.yaml:
+        detection.classes:
+        - healthy
+        - aculus
+        - peacock_spot
+    outs:
+    - path: models/yolo_best.pt
+      hash: md5
+      md5: 3068261be8981f2e06e1a4475623f5f7
+      size: 5471642
+    - path: reports/metrics_yolo.json
+      hash: md5
+      md5: 1ea5c6e4aadc09184559a4999d550925
+      size: 398
+    - path: reports/yolo
+      hash: md5
+      md5: 337ec113afff4ce0a84ba6974ddbbf6d.dir
+      size: 985995
+      nfiles: 8
+  recadrage:
+    cmd: python -m src.features.recadrage
+    deps:
+    - path: data/interim/detection_manifest.csv
+      hash: md5
+      md5: b692ba3ea9bd990c1d4ee8b87d998f94
+      size: 290759
+    - path: data/raw/uguz
+      hash: md5
+      md5: ecf4acc19d914a3e073341632ffa283d.dir
+      size: 102691776
+      nfiles: 3400
+    - path: models/yolo_best.pt
+      hash: md5
+      md5: 3068261be8981f2e06e1a4475623f5f7
+      size: 5471642
+    - path: src/features/recadrage.py
+      hash: md5
+      md5: 0e004b7d5caae5b7d2e624cdcde0756a
+      size: 6431
+    params:
+      params.yaml:
+        debug.max_images:
+        detection.yolo.imgsz: 320
+        recadrage:
+          marge: 0.1
+          conf: 0.25
+      configs/config.yaml:
+        detecteur.pytorch: models/yolo_best.pt
+        donnees.crops: data/processed/crops
+    outs:
+    - path: data/processed/crops
+      hash: md5
+      md5: f55be517428719163f72cdab846f353d.dir
+      size: 553597991
+      nfiles: 3287
+    - path: reports/recadrage_summary.json
+      hash: md5
+      md5: 75d48491effb4eef8c7a8b4e8610f818
+      size: 300
+  preparation:
+    cmd: python -m src.features.feature_extraction
+    deps:
+    - path: data/processed/crops
+      hash: md5
+      md5: f55be517428719163f72cdab846f353d.dir
+      size: 553597991
+      nfiles: 3287
+    - path: src/features/feature_extraction.py
+      hash: md5
+      md5: 7ebddf69c6b221bb0e853d8b8e8a4e0d
+      size: 3683
+    params:
+      configs/config.yaml:
+        pretraitement.taille_image: 224
+    outs:
+    - path: data/processed/images_224.npy
+      hash: md5
+      md5: a5c9e5194ca469a51b75fabb124aa437
+      size: 494635136
+  entrainement@resnet50_baseline:
+    cmd: python -m src.models.train --modele resnet50_baseline
+    deps:
+    - path: data/processed/crops
+      hash: md5
+      md5: f55be517428719163f72cdab846f353d.dir
+      size: 553597991
+      nfiles: 3287
+    - path: data/processed/images_224.npy
+      hash: md5
+      md5: a5c9e5194ca469a51b75fabb124aa437
+      size: 494635136
+    - path: src/features/feature_extraction.py
+      hash: md5
+      md5: 7ebddf69c6b221bb0e853d8b8e8a4e0d
+      size: 3683
+    - path: src/models/architectures.py
+      hash: md5
+      md5: 5c035bdc3b282002e84c3189ae5d8a99
+      size: 2341
+    - path: src/models/train.py
+      hash: md5
+      md5: cd19f230e06f89e69d36f5a7a1dfb319
+      size: 9539
+    params:
+      params.yaml:
+        augmentation:
+          random_resized_crop_scale:
+          - 0.8
+          - 1.0
+          flip_horizontal: true
+          flip_vertical: true
+          color_jitter_standard:
+            brightness: 0.2
+            contrast: 0.2
+            saturation: 0.2
+          color_jitter_renforce:
+            brightness: 0.5
+            contrast: 0.5
+            saturation: 0.3
+            hue: 0.03
+        decoupage.seed: 42
+        entrainement:
+          batch_size: 16
+          optimiseur: AdamW
+          perte: cross_entropy
+          precision_mixte: true
+          metrique_selection: f1_macro_val
+          num_workers: 0
+        modeles.resnet50_baseline:
+          architecture: resnet50
+          lr: 0.0001
+          epochs_max: 15
+          patience: 4
+          color_jitter: standard
+    outs:
+    - path: models/resnet50_baseline.pt
+      hash: md5
+      md5: a05b2fff590085ae80e225b06e6bbb0c
+      size: 94378427
+    - path: reports/classification/historique_resnet50_baseline.csv
+      hash: md5
+      md5: a4054659adcbd538e63f8b2d6f643ef3
+      size: 1082
+  entrainement@efficientnet_b0_lr1e-4:
+    cmd: python -m src.models.train --modele efficientnet_b0_lr1e-4
+    deps:
+    - path: data/processed/crops
+      hash: md5
+      md5: f55be517428719163f72cdab846f353d.dir
+      size: 553597991
+      nfiles: 3287
+    - path: data/processed/images_224.npy
+      hash: md5
+      md5: a5c9e5194ca469a51b75fabb124aa437
+      size: 494635136
+    - path: src/features/feature_extraction.py
+      hash: md5
+      md5: 7ebddf69c6b221bb0e853d8b8e8a4e0d
+      size: 3683
+    - path: src/models/architectures.py
+      hash: md5
+      md5: 5c035bdc3b282002e84c3189ae5d8a99
+      size: 2341
+    - path: src/models/train.py
+      hash: md5
+      md5: cd19f230e06f89e69d36f5a7a1dfb319
+      size: 9539
+    params:
+      params.yaml:
+        augmentation:
+          random_resized_crop_scale:
+          - 0.8
+          - 1.0
+          flip_horizontal: true
+          flip_vertical: true
+          color_jitter_standard:
+            brightness: 0.2
+            contrast: 0.2
+            saturation: 0.2
+          color_jitter_renforce:
+            brightness: 0.5
+            contrast: 0.5
+            saturation: 0.3
+            hue: 0.03
+        decoupage.seed: 42
+        entrainement:
+          batch_size: 16
+          optimiseur: AdamW
+          perte: cross_entropy
+          precision_mixte: true
+          metrique_selection: f1_macro_val
+          num_workers: 0
+        modeles.efficientnet_b0_lr1e-4:
+          architecture: efficientnet_b0
+          lr: 0.0001
+          epochs_max: 15
+          patience: 4
+          color_jitter: standard
+    outs:
+    - path: models/efficientnet_b0_lr1e-4.pt
+      hash: md5
+      md5: edea5c3469eb9bbb5af17468dcc1607e
+      size: 16350177
+    - path: reports/classification/historique_efficientnet_b0_lr1e-4.csv
+      hash: md5
+      md5: 63f5aeea7a0b4f6bb0087b126173fb4e
+      size: 917
+  evaluation:
+    cmd: python -m src.models.evaluate
+    deps:
+    - path: data/processed/crops
+      hash: md5
+      md5: f55be517428719163f72cdab846f353d.dir
+      size: 553597991
+      nfiles: 3287
+    - path: data/processed/images_224.npy
+      hash: md5
+      md5: a5c9e5194ca469a51b75fabb124aa437
+      size: 494635136
+    - path: models/efficientnet_b0_lr1e-4.pt
+      hash: md5
+      md5: edea5c3469eb9bbb5af17468dcc1607e
+      size: 16350177
+    - path: models/resnet50_baseline.pt
+      hash: md5
+      md5: a05b2fff590085ae80e225b06e6bbb0c
+      size: 94378427
+    - path: src/evaluation/corruptions.py
+      hash: md5
+      md5: 57f35e0757ac0af0ab90ba01036f31be
+      size: 3045
+    - path: src/evaluation/selection.py
+      hash: md5
+      md5: c44370baef1a40cd0a9ebdd3d204284a
+      size: 1890
+    - path: src/features/feature_extraction.py
+      hash: md5
+      md5: 7ebddf69c6b221bb0e853d8b8e8a4e0d
+      size: 3683
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: f2b0bddae1e1f6c12297656d720847b3
+      size: 15961
+    params:
+      params.yaml:
+        robustesse:
+          seed: 42
+          corruptions:
+            luminosite_basse:
+            - 0.7
+            - 0.5
+            - 0.3
+            luminosite_haute:
+            - 1.3
+            - 1.6
+            - 2.0
+            flou_gaussien:
+            - 1.0
+            - 2.0
+            - 3.0
+            bruit_gaussien:
+            - 10
+            - 25
+            - 40
+            compression_jpeg:
+            - 60
+            - 30
+            - 10
+            balance_couleurs:
+            - 0.1
+            - 0.2
+            - 0.3
+            rotation_fond:
+            - 5
+            - 10
+            - 20
+        selection:
+          metrique: robustesse_f1
+          f1_min: 0.95
+          budget_cpu_ms: 150
+          marge_promotion: 0.005
+      configs/config.yaml:
+        modele_deploye.seuil_confiance: 0.8
+    outs:
+    - path: models/model_V1.onnx
+      hash: md5
+      md5: 69b7eb965f5fc5d842a38451aab0860c
+      size: 93974964
+    - path: models/model_V1.pt
+      hash: md5
+      md5: beb3656d4eeb40aa1ce50d3478512b73
+      size: 94371077
+    - path: reports/classification/comparaison_modeles.csv
+      hash: md5
+      md5: b6f543e298214b0eb3708cc430525236
+      size: 260
+    - path: reports/classification/drift_ks.png
+      hash: md5
+      md5: cb2d58141b1d2c260b56fb39eef85cee
+      size: 53754
+    - path: reports/classification/matrices_confusion_test.png
+      hash: md5
+      md5: e6a543d27ba64dd7b2647b8d297be0e8
+      size: 33444
+    - path: reports/classification/metriques.json
+      hash: md5
+      md5: ae65574fec83f986683afe3e4514e70f
+      size: 679
+    - path: reports/classification/robustesse.csv
+      hash: md5
+      md5: 5f601f1f6c4abfbd5772e48e059b6957
+      size: 2475
+    - path: reports/classification/robustesse.png
+      hash: md5
+      md5: 49d315fe1f6113b8c1b426e8ee781484
+      size: 57769
+    - path: reports/classification/selection.json
+      hash: md5
+      md5: a3c775d5986b8a9fa1a48e474fc41de2
+      size: 381
+    - path: reports/classification/seuils_confiance.csv
+      hash: md5
+      md5: 193a82a3902f81b283b290cdf6cad65a
+      size: 254
+  reference_monitoring:
+    cmd: python -m src.monitoring.reference
+    deps:
+    - path: data/interim/detection_manifest.csv
+      hash: md5
+      md5: b692ba3ea9bd990c1d4ee8b87d998f94
+      size: 290759
+    - path: src/models/predict.py
+      hash: md5
+      md5: d74b67bdce56c03dc066518c878ddcf6
+      size: 10388
+    - path: src/monitoring/drift.py
+      hash: md5
+      md5: 52174784b45273d45ea7f536e4ac9607
+      size: 6030
+    - path: src/monitoring/reference.py
+      hash: md5
+      md5: 9a14fe2685b61776a1c3843d889ac755
+      size: 1227
+    params:
+      params.yaml:
+        monitoring:
+          alpha_ks: 0.01
+          seuil_derive: 0.3
+          fenetre_predictions: 100
+          journal_max_mo: 5
+          journal_fichiers: 3
+    outs:
+    - path: reports/monitoring/reference.csv
+      hash: md5
+      md5: 973103fdf4acb9dc0abae5f27cb81431
+      size: 28502

@@ -57,6 +57,8 @@ def charger_rag(demarrer_surveillance: bool = True) -> None:
         etat_rag["assistant"] = charger_assistant(config, registre=service.registre if service else None)
         if service is not None:
             service.assistant = etat_rag["assistant"]
+        from src.rag.pipeline import charger_assistant  # import ici : évite de charger numpy & co si inutile
+        etat_rag["assistant"] = charger_assistant()
         etat_rag["erreur"] = None
     except FileNotFoundError:
         etat_rag["erreur"] = ("Index RAG absent : lancer `python -m src.rag.construire_index` "
@@ -145,6 +147,10 @@ async def ask(q: Question):
             pertinence=rep.pertinence, prompt_nom=rep.prompt_nom, prompt_version=rep.prompt_version,
             modele=rep.modele, fournisseur=rep.fournisseur, jetons_entree=rep.jetons_entree,
             jetons_sortie=rep.jetons_sortie, duree_ms=rep.duree_ms, nb_sources=len(rep.sources))
+        raise HTTPException(status_code=502, detail=f"Le modèle de langage n'a pas répondu : {e}") from e
+    except Exception as e:                                  # bug inattendu : on garde la trace et on l'explique
+        logging.getLogger("uvicorn.error").exception("Erreur dans /ask")
+        raise HTTPException(status_code=500, detail=f"Erreur interne ({type(e).__name__}) : {e}") from e
     return ReponseRAG(
         reponse=rep.texte,
         sources=[SourceCitee(**vars(s)) for s in rep.sources],

@@ -1,5 +1,6 @@
 /** Appels à l'API FastAPI. */
 import type { Classe, Prediction, RagReponse, RagTour, Sante } from './types'   // RAG : Classe, RagReponse, RagTour ajoutés
+import type { Classe, Prediction, RagReponse, ReponseChaine, Sante } from './types'
 import type { Lang } from './i18n'                                       // RAG
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
@@ -34,7 +35,8 @@ export async function lireSante(): Promise<Sante> {
   return rep.json()
 }
 
-export async function predire(fichier: Blob, nom: string): Promise<Prediction> {
+/** Analyse complète : détection YOLO, recadrage, classification, Grad-CAM, cohérence, versions, temps. */
+export async function predire(fichier: Blob, nom: string): Promise<ReponseChaine> {
   const form = new FormData()
   form.append('fichier', fichier, nom)
   const rep = await appeler(`${API_URL}/predict?heatmap=true`, { method: 'POST', body: form })
@@ -50,6 +52,20 @@ export async function predire(fichier: Blob, nom: string): Promise<Prediction> {
   if (rep.status === 413) throw new ApiError('trop_lourde', detail)
   if (rep.status === 503) throw new ApiError('indisponible', detail)
   throw new ApiError('inconnue', detail)
+}
+
+/** Vue « diagnostic » (ResultCard, HeatmapCompare) construite à partir de la chaîne complète. */
+export function versPrediction(c: ReponseChaine): Prediction {
+  const k = c.classification
+  return {
+    classe: k.classe,
+    classe_predite: k.classe_predite,
+    confiance: k.confiance,
+    incertain: k.incertain,
+    probabilites: k.probabilites,
+    seuil_confiance: k.seuil,
+    heatmap_base64: c.heatmap,
+  }
 }
 
 // ---------- RAG : assistant agronomique ----------

@@ -1,0 +1,47 @@
+# Règles d'alerte de l'API d'analyse. Seuils initiaux à ajuster après observation (docs/monitoring.md).
+groups:
+  - name: olive-api
+    rules:
+      - alert: ApiInjoignable
+        expr: up{job="olive-api"} == 0
+        for: 2m
+        labels: {severite: critique}
+        annotations:
+          resume: "L'API ne répond plus à Prometheus depuis 2 minutes."
+
+      - alert: TauxIncertainsEleve
+        # part des prédictions rejetées (confiance sous le seuil) sur 15 minutes
+        expr: |
+          sum(rate(olive_uncertain_total[15m]))
+            / clamp_min(sum(rate(olive_predictions_total[15m])), 1e-9) > 0.30
+        for: 10m
+        labels: {severite: avertissement}
+        annotations:
+          resume: "Plus de 30 % des photos sont jugées incertaines."
+
+      - alert: DesaccordDetecteurClassifieurEleve
+        # part des photos où YOLO et le classifieur ne donnent pas la même classe
+        expr: |
+          sum(rate(olive_disagreement_total[15m]))
+            / clamp_min(sum(rate(olive_predictions_total[15m])), 1e-9) > 0.15
+        for: 10m
+        labels: {severite: avertissement}
+        annotations:
+          resume: "Plus de 15 % des photos donnent un désaccord entre détecteur et classifieur."
+
+      - alert: LatenceP95Elevee
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{handler="/predict"}[5m]))) > 1.0
+        for: 5m
+        labels: {severite: avertissement}
+        annotations:
+          resume: "La latence p95 de /predict dépasse 1 seconde."
+
+      - alert: DriftDetecte
+        # part des variables suivies (confiance, luminosité, contraste, netteté, confiance YOLO) en dérive, calculée par drift.py
+        expr: olive_drift_share > 0.30
+        for: 5m
+        labels: {severite: avertissement}
+        annotations:
+          resume: "Dérive des photos reçues par rapport à la référence (test KS, rapport Evidently)."

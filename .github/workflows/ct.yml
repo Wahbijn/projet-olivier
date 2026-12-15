@@ -1,0 +1,67 @@
+name: CT
+
+# Entraînement continu : relance le flow Prefect d'entraînement sur le runner local.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/**/*.dvc"
+      - "params.yaml"
+      - "src/**"
+  schedule:
+    - cron: "0 3 * * 1"          # chaque lundi à 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Réentraîner même si rien n'a changé"
+        type: boolean
+        default: false
+  repository_dispatch:
+    types: [drift-detected]      # envoyé par flows/monitoring_flow.py au-delà du seuil de dérive
+
+concurrency:
+  group: ct-train
+  cancel-in-progress: false      # un entraînement en cours n'est jamais interrompu
+
+jobs:
+  retrain:
+    runs-on: [self-hosted, windows, olive-train]
+    timeout-minutes: 360
+    env:
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+      CT_DECLENCHEUR: ${{ github.event_name }}
+      CT_FORCE: ${{ inputs.force || 'false' }}
+      # Dossier fixe du projet sur le runner : il contient venv, les données DVC et .dvc/config.local.
+      # Le workspace du runner est un checkout neuf, sans rien de tout cela.
+      OLIVE_PROJECT_DIR: ${{ vars.OLIVE_PROJECT_DIR || 'D:\dev\projet-olivier' }}
+    steps:
+      - name: Mettre à jour le dossier du projet
+        shell: pwsh
+        run: |
+          $dossier = $env:OLIVE_PROJECT_DIR
+          if (-not (Test-Path -LiteralPath (Join-Path $dossier 'venv\Scripts\python.exe') -PathType Leaf)) {
+              throw "venv introuvable dans $dossier : créer la variable de dépôt OLIVE_PROJECT_DIR ou installer le projet (docs/runner.md)"
+          }
+          Set-Location -LiteralPath $dossier
+          if (git status --porcelain --untracked-files=no) {
+              Write-Warning "Modifications locales non commitées dans $dossier : le code n'est pas mis à jour, l'entraînement utilise la version présente."
+              exit 0
+          }
+          git fetch origin main
+          if ($LASTEXITCODE -ne 0) { throw "git fetch a échoué" }
+          git checkout main
+          if ($LASTEXITCODE -ne 0) { throw "git checkout main a échoué" }
+          git merge --ff-only origin/main
+          if ($LASTEXITCODE -ne 0) { throw "Mise à jour impossible en avance rapide : synchroniser $dossier à la main" }
+
+      - name: Lancer le flow d'entraînement (détection de changements, dvc repro, promotion)
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:OLIVE_PROJECT_DIR
+          $arguments = @("flows/entrainement_flow.py", "--declencheur", $env:CT_DECLENCHEUR)
+          if ($env:CT_FORCE -eq "true") { $arguments += "--forcer" }
+          & venv\Scripts\python.exe @arguments
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        # Les identifiants DVC (remote DagsHub) sont dans .dvc/config.local, présent dans ce dossier, jamais dans le dépôt.

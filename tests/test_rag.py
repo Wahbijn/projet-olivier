@@ -217,6 +217,7 @@ def test_groq_sans_cle_leve_une_erreur_claire(monkeypatch):
 
 def test_groq_lit_la_reponse(monkeypatch):
     import httpx
+
     from src.rag.llm import creer_llm
     monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
     vu = {}

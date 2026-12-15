@@ -1,6 +1,6 @@
 /** Page unique : accueil, envoi de la photo, résultat, historique, pied de page. */
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, predire } from './api'
+import { ApiError, predire, versPrediction } from './api'
 import ApiStatus from './components/ApiStatus'
 import DiseaseInfo from './components/DiseaseInfo'
 import EmptyState from './components/EmptyState'
@@ -10,15 +10,28 @@ import { OliveBranch, TilePattern } from './components/Ornaments'
 import ResultCard from './components/ResultCard'
 import UploadZone from './components/UploadZone'
 import { useI18n, type Cle } from './i18n'
-import { preparerImage, verifierFichier } from './prepareImage'
+import { verifierFichier } from './prepareImage'
 import type { Analyse } from './types'
 import css from './App.module.css'
 import Assistant from './components/Assistant'
+import Pipeline from './components/Pipeline'
+import SystemePage from './components/SystemePage'
 
 const MAX_HISTORIQUE = 12
 
+/** Lit une photo en URL de données (conservée avec l'analyse pour l'étape 1 du parcours). */
+function lireDataUrl(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const lecteur = new FileReader()
+    lecteur.onload = () => resolve(String(lecteur.result))
+    lecteur.onerror = () => reject(lecteur.error)
+    lecteur.readAsDataURL(f)
+  })
+}
+
 export default function App() {
   const { t, lang, setLang } = useI18n()
+  const [vue, setVue] = useState<'analyse' | 'systeme'>('analyse')
   const [fichier, setFichier] = useState<File | null>(null)
   const [apercu, setApercu] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
@@ -49,12 +62,12 @@ export default function App() {
     setEnCours(true)
     setErreurCle(null)
     try {
-      const resultat = await predire(fichier, fichier.name)
-      // Image réellement analysée (renvoyée par l'API) ; à défaut, on la reconstitue côté client
-      const photoPreparee = resultat.image_base64
-        ? `data:image/png;base64,${resultat.image_base64}`
-        : await preparerImage(fichier)
-      const analyse: Analyse = { id: ++compteur.current, date: new Date(), photoPreparee, resultat }
+      const chaine = await predire(fichier, fichier.name)
+      const resultat = versPrediction(chaine)
+      // Photo envoyée (étape 1 du parcours) et feuille recadrée (ce que voit le classifieur, à côté de la heatmap)
+      const photoOriginale = await lireDataUrl(fichier)
+      const photoPreparee = `data:image/png;base64,${chaine.crop}`
+      const analyse: Analyse = { id: ++compteur.current, date: new Date(), photoPreparee, resultat, photoOriginale, chaine }
       setCourante(analyse)
       setHistorique((h) => [analyse, ...h].slice(0, MAX_HISTORIQUE))
       // Amène le résultat à l'écran (utile sur smartphone)
@@ -96,6 +109,14 @@ export default function App() {
           <button
             type="button"
             className={css.langue}
+            onClick={() => setVue(vue === 'analyse' ? 'systeme' : 'analyse')}
+            aria-pressed={vue === 'systeme'}
+          >
+            {vue === 'analyse' ? t('navSystem') : t('navDiagnostic')}
+          </button>
+          <button
+            type="button"
+            className={css.langue}
             onClick={() => setLang(lang === 'fr' ? 'ar' : 'fr')}
             aria-label={t('language')}
             lang={lang === 'fr' ? 'ar' : 'fr'}
@@ -105,6 +126,11 @@ export default function App() {
         </div>
       </header>
 
+      {vue === 'systeme' ? (
+        <main id="contenu" className={css.principal}>
+          <SystemePage onRetour={() => setVue('analyse')} />
+        </main>
+      ) : (
       <main id="contenu" className={css.principal}>
         {/* ===== Colonne gauche : envoi, conseils, historique ===== */}
         <div className={css.colGauche}>
@@ -145,6 +171,11 @@ export default function App() {
               <div ref={resultatRef} className={css.resultat}>
                 <ResultCard analyse={courante} />
               </div>
+              {courante.chaine && courante.photoOriginale && (
+                <div className={css.pipelineBloc}>
+                  <Pipeline chaine={courante.chaine} photoOriginale={courante.photoOriginale} />
+                </div>
+              )}
               <div className={css.fiche}>
                 <DiseaseInfo key={classeFiche} classe={classeFiche!} />
               </div>
@@ -174,6 +205,7 @@ export default function App() {
           </div>
         </section>
       </main>
+      )}
 
       <footer className={css.pied}>
         <p className={css.avertissement}>{t('footerWarning')}</p>
