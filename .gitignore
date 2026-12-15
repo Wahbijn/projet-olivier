@@ -43,3 +43,8 @@ data/rag/index/*
 
 # Local agent and editor settings (never commit)
 .claude/settings.local.json
+
+# Environnements réels (secrets) : seuls les modèles *.env.example sont versionnés
+env/*.env
+mlruns-server/
+logs/

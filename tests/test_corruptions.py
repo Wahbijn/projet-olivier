@@ -38,7 +38,9 @@ def test_luminosite_basse_assombrit_et_plus_severe_encore_plus(photo):
 
 
 def test_flou_reduit_le_contraste_local(photo):
-    arr = lambda im: np.abs(np.diff(np.asarray(im).astype(float), axis=1)).mean()
+    def arr(im):
+        return np.abs(np.diff(np.asarray(im).astype(float), axis=1)).mean()
+
     assert arr(appliquer(photo, "flou_gaussien", 3.0, generateur_pour(0, 3, 3, 0))) < arr(photo)
 
 

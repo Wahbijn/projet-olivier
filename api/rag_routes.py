@@ -19,7 +19,7 @@ etat_rag = {"assistant": None, "erreur": None}
 def charger_rag() -> None:
     """Appelé au démarrage de l'API. Ne lève jamais d'exception : l'erreur est gardée dans etat_rag."""
     try:
-        from src.rag.pipeline import charger_assistant      # import ici : évite de charger numpy & co si inutile
+        from src.rag.pipeline import charger_assistant  # import ici : évite de charger numpy & co si inutile
         etat_rag["assistant"] = charger_assistant()
         etat_rag["erreur"] = None
     except FileNotFoundError:
@@ -75,10 +75,10 @@ async def ask(q: Question):
         # Embeddings + appel LLM : bloquants, donc hors de la boucle principale
         rep = await run_in_threadpool(a.repondre, q.question.strip(), q.classe, q.confiance, q.langue)
     except ErreurLLM as e:
-        raise HTTPException(status_code=502, detail=f"Le modèle de langage n'a pas répondu : {e}")
+        raise HTTPException(status_code=502, detail=f"Le modèle de langage n'a pas répondu : {e}") from e
     except Exception as e:                                  # bug inattendu : on garde la trace et on l'explique
         logging.getLogger("uvicorn.error").exception("Erreur dans /ask")
-        raise HTTPException(status_code=500, detail=f"Erreur interne ({type(e).__name__}) : {e}")
+        raise HTTPException(status_code=500, detail=f"Erreur interne ({type(e).__name__}) : {e}") from e
     return ReponseRAG(
         reponse=rep.texte,
         sources=[SourceCitee(**vars(s)) for s in rep.sources],
