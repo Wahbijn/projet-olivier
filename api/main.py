@@ -13,7 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 
-from api.rag_routes import charger_rag, router as rag_router      # RAG (1/3)
+from api.rag_routes import charger_rag  # RAG (1/3)
+from api.rag_routes import router as rag_router
 from src.models.predict import Predicteur
 
 TAILLE_MAX_OCTETS = 10 * 1024 * 1024        # 10 Mo
@@ -76,7 +77,7 @@ def health():
 
 
 @app.post("/predict", response_model=Prediction)
-async def predict(fichier: UploadFile = File(...), heatmap: bool = True):
+async def predict(fichier: UploadFile = File(...), heatmap: bool = True):  # noqa: B008 (idiome FastAPI)
     p = etat["predicteur"]
     if p is None:
         raise HTTPException(status_code=503, detail=etat["erreur"] or "Modèle non chargé.")
@@ -88,7 +89,7 @@ async def predict(fichier: UploadFile = File(...), heatmap: bool = True):
         img = Image.open(io.BytesIO(contenu))
         img.load()
     except (UnidentifiedImageError, OSError):
-        raise HTTPException(status_code=400, detail="Le fichier envoyé n'est pas une image valide.")
+        raise HTTPException(status_code=400, detail="Le fichier envoyé n'est pas une image valide.") from None
 
     # Calcul lourd : exécuté hors de la boucle principale pour ne pas bloquer l'API
     return await run_in_threadpool(p.predire, img, heatmap)

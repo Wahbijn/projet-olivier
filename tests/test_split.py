@@ -2,7 +2,6 @@
 
 Les tests utilisent les fichiers produits par le pipeline (manifest, annotations YOLO, crops) ;
 ils sont ignorés proprement si ces fichiers n'existent pas encore (ex. CI sans données)."""
-from pathlib import Path
 
 import pandas as pd
 import pytest
