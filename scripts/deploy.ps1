@@ -7,7 +7,7 @@
 param(
     [Parameter(Mandatory = $true)][ValidateSet("staging", "prod")][string]$Environnement,
     [Parameter(Mandatory = $true)][string]$Tag,
-    [int]$DelaiSecondes = 120
+    [int]$DelaiSecondes = 240
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,6 +37,19 @@ if (-not (Test-Path -LiteralPath $fichierEnv -PathType Leaf)) {
 
 if (-not (Get-ChildItem -Path (Join-Path $donnees "models") -Filter "*.pt" -ErrorAction SilentlyContinue)) {
     throw "Aucun modèle (*.pt) dans $donnees\models : lancer dvc pull dans ce dossier avant de déployer"
+}
+
+# docker-compose.yml monte ./mlflow.db comme un fichier. S'il est absent, Docker crée un DOSSIER à sa
+# place : MLflow réessaie alors d'ouvrir la base pendant plus de 100 s avant le repli sur models/.
+# Un fichier vide suffit : MLflow y crée ses tables, ne trouve pas d'alias et bascule tout de suite.
+$baseMlflow = Join-Path $donnees "mlflow.db"
+if (Test-Path -LiteralPath $baseMlflow -PathType Container) {
+    if (Get-ChildItem -LiteralPath $baseMlflow -Force) { throw "$baseMlflow est un dossier non vide : le déplacer à la main" }
+    Remove-Item -LiteralPath $baseMlflow -Force
+}
+if (-not (Test-Path -LiteralPath $baseMlflow)) {
+    New-Item -ItemType File -Path $baseMlflow | Out-Null
+    Write-Host "mlflow.db absent : fichier vide créé (l'API utilisera les modèles de models/)"
 }
 
 # Docker doit répondre avant toute chose (Docker Desktop démarré sur ce PC).

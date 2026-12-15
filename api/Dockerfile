@@ -10,7 +10,12 @@ WORKDIR /app
 # PyTorch CPU (image bien plus légère que la version CUDA)
 RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 COPY requirements-api.txt .
-RUN pip install -r requirements-api.txt
+# ultralytics installe aussi opencv-python (version avec interface graphique), qui écrase la version
+# headless et demande libxcb, absente de l'image slim : on ne garde que opencv-python-headless.
+RUN pip install -r requirements-api.txt \
+    && pip uninstall -y opencv-python opencv-python-headless \
+    && pip install "opencv-python-headless>=4.9" \
+    && python -c "import cv2; print('OpenCV', cv2.__version__)"
 
 COPY configs/ configs/
 COPY params.yaml params.yaml
