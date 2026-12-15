@@ -440,3 +440,35 @@ stages:
       hash: md5
       md5: 193a82a3902f81b283b290cdf6cad65a
       size: 254
+  reference_monitoring:
+    cmd: python -m src.monitoring.reference
+    deps:
+    - path: data/interim/detection_manifest.csv
+      hash: md5
+      md5: b692ba3ea9bd990c1d4ee8b87d998f94
+      size: 290759
+    - path: src/models/predict.py
+      hash: md5
+      md5: d74b67bdce56c03dc066518c878ddcf6
+      size: 10388
+    - path: src/monitoring/drift.py
+      hash: md5
+      md5: 6d73b3dab6577dc98a80e624d5f7b978
+      size: 4567
+    - path: src/monitoring/reference.py
+      hash: md5
+      md5: 9a14fe2685b61776a1c3843d889ac755
+      size: 1227
+    params:
+      params.yaml:
+        monitoring:
+          alpha_ks: 0.01
+          seuil_derive: 0.3
+          fenetre_predictions: 500
+          journal_max_mo: 5
+          journal_fichiers: 3
+    outs:
+    - path: reports/monitoring/reference.csv
+      hash: md5
+      md5: 068ae34d473c79ca75983c78c4706ba3
+      size: 16492

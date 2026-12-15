@@ -1,7 +1,8 @@
 # Dépendances pour servir l'API (image Docker api/Dockerfile).
 # torch / torchvision sont installés en version CPU avant ce fichier (voir api/Dockerfile).
 numpy>=1.26
-pandas>=2.0
+pandas>=2.2,<2.3   # Evidently 0.7 ne supporte pas pandas 3
+scipy>=1.11
 pillow>=10.0
 opencv-python-headless>=4.9
 matplotlib>=3.8
