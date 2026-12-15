@@ -149,3 +149,24 @@ stages:
       - reports/classification/drift_ks.png:
           cache: false
 
+
+  validation_croisee:
+    cmd: python -m src.models.cross_validation
+    deps:
+      - src/models/cross_validation.py
+      - src/models/train.py
+      - src/models/architectures.py
+      - data/processed/images_224.npy
+      - data/processed/crops
+    params:
+      - params.yaml:
+          - validation_croisee
+          - modeles.resnet50_baseline
+          - entrainement
+          - augmentation
+    outs:
+      - reports/classification/cv.json:
+          cache: false
+    metrics:
+      - reports/classification/cv.json:
+          cache: false
