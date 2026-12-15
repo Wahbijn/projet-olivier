@@ -153,8 +153,8 @@ stages:
       size: 5471642
     - path: src/features/recadrage.py
       hash: md5
-      md5: d698ec28fea4988b6f1dcbedeacdf49f
-      size: 5699
+      md5: 0e004b7d5caae5b7d2e624cdcde0756a
+      size: 6431
     params:
       params.yaml:
         debug.max_images:
@@ -185,8 +185,8 @@ stages:
       nfiles: 3287
     - path: src/features/feature_extraction.py
       hash: md5
-      md5: af5a2843b778b075bd9e200dc5eed566
-      size: 3691
+      md5: 7ebddf69c6b221bb0e853d8b8e8a4e0d
+      size: 3683
     params:
       configs/config.yaml:
         pretraitement.taille_image: 224
@@ -209,8 +209,8 @@ stages:
       size: 494635136
     - path: src/features/feature_extraction.py
       hash: md5
-      md5: af5a2843b778b075bd9e200dc5eed566
-      size: 3691
+      md5: 7ebddf69c6b221bb0e853d8b8e8a4e0d
+      size: 3683
     - path: src/models/architectures.py
       hash: md5
       md5: 5c035bdc3b282002e84c3189ae5d8a99
@@ -273,8 +273,8 @@ stages:
       size: 494635136
     - path: src/features/feature_extraction.py
       hash: md5
-      md5: af5a2843b778b075bd9e200dc5eed566
-      size: 3691
+      md5: 7ebddf69c6b221bb0e853d8b8e8a4e0d
+      size: 3683
     - path: src/models/architectures.py
       hash: md5
       md5: 5c035bdc3b282002e84c3189ae5d8a99
@@ -353,8 +353,8 @@ stages:
       size: 1890
     - path: src/features/feature_extraction.py
       hash: md5
-      md5: af5a2843b778b075bd9e200dc5eed566
-      size: 3691
+      md5: 7ebddf69c6b221bb0e853d8b8e8a4e0d
+      size: 3683
     - path: src/models/evaluate.py
       hash: md5
       md5: f2b0bddae1e1f6c12297656d720847b3
