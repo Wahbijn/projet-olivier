@@ -26,8 +26,11 @@ COPY api/ api/
 # ce qui permet de changer de version sans reconstruire l'image. Les modèles du registre
 # MLflow sont lus via MLFLOW_TRACKING_URI (voir env/*.env.example).
 RUN mkdir -p models logs && useradd --create-home appuser && chown -R appuser /app
-USER appuser
 
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 libglib2.0-0 libxcb1 \
+    && rm -rf /var/lib/apt/lists/*
+USER appuser
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" || exit 1

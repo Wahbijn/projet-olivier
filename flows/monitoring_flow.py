@@ -9,14 +9,17 @@ if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
 from prefect import flow, task  # noqa: E402
+from prefect.logging import get_run_logger  # noqa: E402
 
+from flows.erreurs import journaliser_echec  # noqa: E402
 from src.monitoring import drift, journal  # noqa: E402
 from src.utils import charger_params  # noqa: E402
 
 MIN_PREDICTIONS = 30
 
 
-@task(name="charger-journal")
+@task(name="charger-journal", retries=2, retry_delay_seconds=10, timeout_seconds=120,
+      on_failure=[journaliser_echec])
 def charger(fenetre: int):
     import pandas as pd
 
@@ -25,7 +28,8 @@ def charger(fenetre: int):
     return pd.DataFrame(lignes), total
 
 
-@task(name="calculer-derive")
+@task(name="calculer-derive", retries=1, retry_delay_seconds=10, timeout_seconds=600,
+      on_failure=[journaliser_echec])
 def calculer(courant, total: int) -> dict:
     # Lignes écrites avant l'ajout d'une variable (contraste, netteté) : exclues, pour ne pas fausser la comparaison
     for v in drift.VARIABLES:
@@ -45,7 +49,8 @@ def calculer(courant, total: int) -> dict:
     return rapport
 
 
-@task(name="historique-derive")
+@task(name="historique-derive", retries=2, retry_delay_seconds=5, timeout_seconds=60,
+      on_failure=[journaliser_echec])
 def historiser(rapport: dict) -> None:
     """Une ligne par exécution : permet de voir la dérive monter au fil d'un scénario progressif."""
     if rapport.get("part_derive") is None:
@@ -57,30 +62,40 @@ def historiser(rapport: dict) -> None:
         f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
 
 
-@task(name="declencher-entrainement")
-def declencher_entrainement(rapport: dict) -> str:
-    """Dérive détectée : déclenche le flow d'entraînement en mode contrôle (dry-run).
+@task(name="declencher-entrainement", retries=1, retry_delay_seconds=10, timeout_seconds=120,
+      on_failure=[journaliser_echec])
+def declencher_entrainement(rapport: dict, reentrainement_reel: bool = False) -> str:
+    """Dérive détectée : déclenche le flow d'entraînement, en dry-run par défaut.
 
-    Il liste seulement les étapes obsolètes. Aucun réentraînement n'est lancé automatiquement :
-    un modèle terminé ne se réentraîne qu'après décision humaine (entrainement_flow --forcer)."""
+    Dry-run : il liste seulement les étapes obsolètes, aucun réentraînement. Le réentraînement réel
+    (reentrainement_reel=True) relance les étapes DVC et peut promouvoir un challenger : il ne doit
+    être activé qu'en connaissance de cause."""
+    logger = get_run_logger()
     if not rapport.get("derive"):
         return "non_declenche : pas de dérive"
+    mode = "réel (réentraînement et promotion)" if reentrainement_reel else "dry-run (contrôle, aucun réentraînement)"
+    logger.info("Dérive détectée : déclenchement de l'entraînement en mode %s", mode)
     try:
         from prefect.deployments import run_deployment
         run = run_deployment(name="entrainement-continu/entrainement-hebdo",
-                             parameters={"declencheur": "derive", "dry_run": True}, timeout=0)
-        return f"declenche : {run.id}"
+                             parameters={"declencheur": "derive", "dry_run": not reentrainement_reel},
+                             timeout=0)
+        return f"declenche en mode {mode} : {run.id}"
     except Exception as e:  # serveur Prefect absent : la dérive est tout de même enregistrée
-        return f"non_declenche : {e}"
+        logger.warning("Entraînement non déclenché (mode %s) : %s : %s", mode, type(e).__name__, e)
+        return f"non_declenche : {type(e).__name__} : {e}"
 
 
-@flow(name="suivi-derive")
-def monitoring_flow() -> dict:
+@flow(name="suivi-derive", log_prints=True, on_failure=[journaliser_echec])
+def monitoring_flow(reentrainement_reel: bool = False) -> dict:
+    logger = get_run_logger()
+    logger.info("Mode de l'entraînement déclenché sur dérive : %s",
+                "réel" if reentrainement_reel else "dry-run (contrôle)")
     fenetre = charger_params()["monitoring"]["fenetre_predictions"]
     courant, total = charger(fenetre)
     rapport = calculer(courant, total)
     historiser(rapport)
-    rapport["entrainement"] = declencher_entrainement(rapport)
+    rapport["entrainement"] = declencher_entrainement(rapport, reentrainement_reel)
     print(json.dumps({k: rapport.get(k) for k in ("statut", "part_derive", "derive", "entrainement")},
                      ensure_ascii=False))
     return rapport
