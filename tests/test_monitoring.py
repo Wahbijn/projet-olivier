@@ -27,7 +27,9 @@ def resultat_fictif(classe="healthy", confiance=0.95, incertain=False, accord=Tr
 
 # ---------------------------------------------------------------- journal
 def test_journal_ecrit_une_ligne_jsonl_sans_image(tmp_path: Path):
-    ligne = journal.enregistrer_prediction(resultat_fictif(), 1234, 120.5, dossier=tmp_path)
+    ligne = journal.enregistrer_prediction(resultat_fictif(), 1234,
+                                           {"luminosite": 120.5, "contraste": 40.0, "nettete": 300.0},
+                                           dossier=tmp_path)
     lues = journal.lire_predictions(dossier=tmp_path)
     assert lues == [ligne]
     assert lues[0]["classe"] == "healthy" and lues[0]["taille_octets"] == 1234
@@ -52,6 +54,8 @@ def _donnees(rng, n, decalage=0.0):
     return pd.DataFrame({
         "confiance": np.clip(rng.beta(8, 2, n) - decalage, 0, 1),
         "luminosite": rng.normal(120 - 60 * decalage, 15, n),
+        "contraste": rng.normal(60 - 30 * decalage, 5, n),
+        "nettete": rng.normal(100 - 80 * decalage, 10, n),
         "yolo_confidence": np.clip(rng.beta(9, 1.5, n), 0, 1),
     })
 
@@ -74,6 +78,34 @@ def test_analyser_gere_un_echantillon_trop_petit():
     r = drift.analyser(_donnees(rng, 400), _donnees(rng, 1), alpha=0.01)
     assert r["part_derive"] == 0.0
     assert r["variables"]["confiance"]["ks"] is None
+
+
+def _photo_texturee(rng):
+    from PIL import Image
+    return Image.fromarray(rng.integers(0, 256, size=(128, 128, 3), dtype=np.uint8))
+
+
+def test_la_nettete_chute_avec_le_flou_et_le_bruit():
+    from PIL import Image, ImageFilter
+    rng = np.random.default_rng(0)
+    net = _photo_texturee(rng)
+    flou = net.filter(ImageFilter.GaussianBlur(radius=2))
+    assert drift.nettete(flou) < drift.nettete(net) / 10
+    lisse = Image.fromarray(np.full((128, 128, 3), 128, dtype=np.uint8))
+    assert drift.contraste(lisse) == pytest.approx(0.0, abs=1e-6)
+    assert drift.contraste(net) > 40
+
+
+def test_la_derive_est_detectee_sur_la_nettete_seule():
+    rng = np.random.default_rng(1)
+    ref = pd.DataFrame({"confiance": rng.beta(8, 2, 300), "luminosite": rng.normal(180, 14, 300),
+                        "contraste": rng.normal(60, 5, 300), "nettete": rng.normal(100, 10, 300),
+                        "yolo_confidence": rng.beta(9, 1.5, 300)})
+    cur = ref.sample(120, replace=True, random_state=2).reset_index(drop=True)
+    cur["nettete"] = cur["nettete"] * 0.05                      # flou : nettete chute de 95 %
+    r = drift.analyser(ref, cur, alpha=0.01)
+    assert r["variables"]["nettete"]["derive"] is True
+    assert r["variables"]["luminosite"]["derive"] is False
 
 
 def test_luminosite_moyenne_d_une_image_grise():

@@ -44,7 +44,7 @@ def maintenant() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def enregistrer_prediction(resultat: dict, taille_octets: int, luminosite: float,
+def enregistrer_prediction(resultat: dict, taille_octets: int, qualite: dict,
                            dossier: Path = DOSSIER_LOGS) -> dict:
     """Ligne du journal à partir de la réponse de Predicteur.predire (sans image)."""
     cl = resultat["classification"]
@@ -61,7 +61,9 @@ def enregistrer_prediction(resultat: dict, taille_octets: int, luminosite: float
         "yolo_confidence": det.get("yolo_confidence"),
         "fallback": bool(det["fallback"]),
         "taille_octets": int(taille_octets),
-        "luminosite": round(float(luminosite), 3),
+        "luminosite": round(float(qualite["luminosite"]), 3),
+        "contraste": round(float(qualite["contraste"]), 3),
+        "nettete": round(float(qualite["nettete"]), 3),
         "detection_ms": resultat["timings"]["detection_ms"],
         "classification_ms": resultat["timings"]["classification_ms"],
         "total_ms": resultat["timings"]["total_ms"],

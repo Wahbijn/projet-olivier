@@ -173,7 +173,7 @@ async def predict(fichier: UploadFile = File(...), heatmap: bool = True):  # noq
         raise HTTPException(status_code=500, detail="Erreur pendant la prédiction.") from None
     # Journal et métriques : un échec ici ne doit jamais faire échouer la requête
     try:
-        journal.enregistrer_prediction(resultat, len(contenu), drift.luminosite(img))
+        journal.enregistrer_prediction(resultat, len(contenu), drift.qualite(img))
         metriques.observer(resultat)
     except Exception:
         journal_api.exception("journal ou métriques indisponibles")

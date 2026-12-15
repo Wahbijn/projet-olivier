@@ -40,12 +40,44 @@ def calculer(courant, total: int) -> dict:
     return rapport
 
 
+@task(name="historique-derive")
+def historiser(rapport: dict) -> None:
+    """Une ligne par exécution : permet de voir la dérive monter au fil d'un scénario progressif."""
+    if rapport.get("part_derive") is None:
+        return
+    ligne = {k: rapport.get(k) for k in ("horodatage", "n_courant", "part_derive", "derive", "taux_incertain")}
+    chemin = drift.DOSSIER_RAPPORTS / "historique.jsonl"
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    with chemin.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+
+
+@task(name="declencher-entrainement")
+def declencher_entrainement(rapport: dict) -> str:
+    """Dérive détectée : déclenche le flow d'entraînement en mode contrôle (dry-run).
+
+    Il liste seulement les étapes obsolètes. Aucun réentraînement n'est lancé automatiquement :
+    un modèle terminé ne se réentraîne qu'après décision humaine (entrainement_flow --forcer)."""
+    if not rapport.get("derive"):
+        return "non_declenche : pas de dérive"
+    try:
+        from prefect.deployments import run_deployment
+        run = run_deployment(name="entrainement-continu/entrainement-hebdo",
+                             parameters={"declencheur": "derive", "dry_run": True}, timeout=0)
+        return f"declenche : {run.id}"
+    except Exception as e:  # serveur Prefect absent : la dérive est tout de même enregistrée
+        return f"non_declenche : {e}"
+
+
 @flow(name="suivi-derive")
 def monitoring_flow() -> dict:
     fenetre = charger_params()["monitoring"]["fenetre_predictions"]
     courant, total = charger(fenetre)
     rapport = calculer(courant, total)
-    print(json.dumps({k: rapport.get(k) for k in ("statut", "part_derive", "derive")}, ensure_ascii=False))
+    historiser(rapport)
+    rapport["entrainement"] = declencher_entrainement(rapport)
+    print(json.dumps({k: rapport.get(k) for k in ("statut", "part_derive", "derive", "entrainement")},
+                     ensure_ascii=False))
     return rapport
 
 
