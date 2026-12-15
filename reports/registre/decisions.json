@@ -1,0 +1,36 @@
+[
+  {
+    "date": "2026-12-15T02:56:32",
+    "action": "promotion",
+    "modele": "olive-classifier",
+    "metrique": "robustesse_f1",
+    "marge": 0.005,
+    "challenger": {
+      "version": 1,
+      "score": 0.9500294536745151
+    },
+    "champion_precedent": {
+      "version": null,
+      "score": null
+    },
+    "champion_actuel": 1,
+    "raison": "aucun champion en place : le challenger devient champion"
+  },
+  {
+    "date": "2026-12-15T02:56:32",
+    "action": "promotion",
+    "modele": "olive-detector",
+    "metrique": "test_map50_95",
+    "marge": 0.005,
+    "challenger": {
+      "version": 1,
+      "score": 0.9528726823659794
+    },
+    "champion_precedent": {
+      "version": null,
+      "score": null
+    },
+    "champion_actuel": 1,
+    "raison": "aucun champion en place : le challenger devient champion"
+  }
+]

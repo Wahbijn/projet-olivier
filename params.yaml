@@ -88,3 +88,9 @@ modeles:
     color_jitter: standard
   # Modèles supportés mais non entraînés dans cette version du dépôt (convnext_tiny, swin_t,
   # efficientnet_b0 lr3e-4 / augfort) : voir docs/architecture.md, section « Modèles supportés, non entraînés ».
+
+validation_croisee:       # validation croisée par groupes (src/models/cross_validation.py) : lancée à la main
+  modele: resnet50_baseline   # clé de modeles : architecture, lr et batch utilisés pour chaque pli
+  k: 5                        # nombre de plis (StratifiedGroupKFold : classes équilibrées, groupes jamais coupés)
+  epochs: 3                   # durée réduite par pli : estimation de la variance, pas un entraînement final
+  seed: 42
